@@ -2,6 +2,7 @@
 // World units as everywhere else; icons arrive from the main process as CSS-pixel rects (desktop/icons.cjs).
 import { clamp, rand, chance, sgn } from './util.js';
 import { setState, margin, wander, GRAV } from './behaviors.js';
+import { layoutHouse } from './house.js';
 
 // The cat's head must stay on screen: lowest ground y it may stand on.
 export const floorMin = (g) => Math.ceil(g.sprites.sit.h * g.cat.ku * 1.15);
@@ -15,8 +16,9 @@ export function setIcons(g, list) {
   const k = g.cssU, c = g.cat;
   g.iconRaw = list;
   g.icons = list.map((i) => ({ id: i.id, bin: i.bin, l: i.x * k, t: i.y * k, r: (i.x + i.w) * k, b: (i.y + i.h) * k, cx: (i.x + i.w / 2) * k }));
+  layoutHouse(g); // the house keeps clear of icons (and is see-through only if it cannot)
   const p = c.perch;
-  if (!p || c.state === 'hop') return;
+  if (!p || p.house || c.state === 'hop') return; // the roof is not an icon
   const n = g.icons.find((i) => i.id === p.id);
   if (!n || !canStand(g, n)) return descend(g, c, () => setState(g, 'sit'));
   c.x += n.cx - p.cx; c.y = n.t; c.perch = n;
@@ -34,7 +36,7 @@ export function roamPoint(g, c) {
   return { x, y, speed: clamp(Math.hypot(x - c.x, y - c.y) / 6, 34, 70), max: 40 };
 }
 
-const goThen = (g, c, x, y, next) => setState(g, 'walk', { goal: { kind: 'point', x, y, speed: clamp(Math.hypot(x - c.x, y - c.y) / 8, 34, 80), stop: 2, busy: true, max: 50, next } });
+export const goThen = (g, c, x, y, next) => setState(g, 'walk', { goal: { kind: 'point', x, y, speed: clamp(Math.hypot(x - c.x, y - c.y) / 8, 34, 80), stop: 2, busy: true, max: 50, next } });
 export const hopTo = (g, c, x, y, o = {}) => setState(g, 'hop', { x, y, ...o });
 export function descend(g, c, then) { // jump from the icon to the ground in front of it
   const p = c.perch, m = margin(g);

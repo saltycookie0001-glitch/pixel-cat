@@ -26,10 +26,10 @@ function alphaOf(img) {
 export class Cat {
   constructor(stats, x) {
     Object.assign(this, {
-      stats, x, y: 0, z: 0, vx: 0, vy: 0, vz: 0, perch: null, perchUntil: 0, face: 1, state: 'sit', pose: 'sit', t: 0, dur: 3, time: 0,
+      stats, x, y: 0, z: 0, vx: 0, vy: 0, vz: 0, perch: null, perchUntil: 0, inHouse: false, fade: 1, face: 1, state: 'sit', pose: 'sit', t: 0, dur: 3, time: 0,
       sx: 1, sy: 1, vsx: 0, vsy: 0, ox: 0, bobY: 0, phase: 0, goal: null, idle: 0, petM: 0, petGap: 0,
       bats: 0, eye: 'open', stride: 0, chaseT: 0, pounces: 0, clicks: [], purring: false, sc: 1, ku: 1, landed: false, tx: 0,
-      cd: { sleep: 0, ball: 0, laser: 0, pet: 0, scared: 0, cry: 0, act: 0, zoom: 0, attn: 0, follow: 0, curious: 0, climb: 0, bin: 0 },
+      cd: { sleep: 0, ball: 0, laser: 0, pet: 0, scared: 0, cry: 0, act: 0, zoom: 0, attn: 0, follow: 0, curious: 0, climb: 0, bin: 0, house: 0, home: 0 },
       plays: 0, playLimit: 4, mem: [], lastMeal: -999, lastGroom: -999, lastStretch: -999, ev: [], evNext: [], synth: {}, hold: null, curT: 0, lastP: null, turnWait: 0, animT: 0, sprites: null,
     });
   }
@@ -110,12 +110,17 @@ export class Cat {
       if (this.pose === 'sleep') sy *= 1 + 0.035 * Math.sin(time * 1.6);
       else if (this.pose === 'sit' || this.pose === 'groom') { sy *= 1 + 0.018 * Math.sin(time * 2.4); sx *= 1 - 0.008 * Math.sin(time * 2.4); }
     }
+    const fd = clamp(this.fade, 0, 1);
+    if (fd <= 0.01) return; // inside the house
+    sx *= 0.75 + 0.25 * fd; sy *= 0.75 + 0.25 * fd; // shrinks into the doorway
     sx = clamp(sx, 0.5, 1.6); sy = clamp(sy, 0.5, 1.6); // guard: a stuck scale must never hide the cat
     const cx = Math.round((this.x + this.ox) * P), cy = Math.round((gy - this.z + this.bobY) * P);
     if (!Number.isFinite(cx) || !Number.isFinite(cy)) return;
     const f = this.frame(s);
     this.shadow(ctx, P, gy, f);
+    ctx.globalAlpha = fd;
     this.layer(ctx, f, flipped(this.pose, this.face), cx, cy, sx, sy);
+    ctx.globalAlpha = 1;
   }
 
   layer(ctx, f, flip, cx, cy, sx, sy) {
@@ -137,7 +142,7 @@ export class Cat {
   // Desktop mode click-through: is the opaque sprite pixel under world point (wx, wy)?
   hitPixel(sprites, P, gy, wx, wy) {
     const f = this.frame(sprites[this.pose] || sprites.sit), img = f.img;
-    if (!img) return false;
+    if (!img || this.fade < 0.6) return false;
     const dw = Math.round(f.w * this.sc * this.sx), dh = Math.round(f.h * this.sc * this.sy);
     let lx = wx * P - (this.x + this.ox) * P;
     if (flipped(this.pose, this.face)) lx = -lx;
@@ -150,7 +155,7 @@ export class Cat {
   shadow(ctx, P, gy, f) {
     const lift = clamp(this.z / 70, 0, 1), w = (f.w * this.ku * 0.5) * (1 - lift * 0.45);
     ctx.fillStyle = '#1a0f0c';
-    ctx.globalAlpha = 0.26 * (1 - lift * 0.6);
+    ctx.globalAlpha = 0.26 * (1 - lift * 0.6) * clamp(this.fade, 0, 1);
     for (let j = -2; j <= 2; j++) {
       const hw = Math.round((w / 2) * Math.sqrt(1 - (j / 3) ** 2));
       ctx.fillRect(Math.round(this.x - hw) * P, Math.round(gy + j) * P, hw * 2 * P, P);

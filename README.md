@@ -27,6 +27,7 @@ The tray menu shows the version and an update item. The installed build checks G
 - Drag and throw the yarn ball. The cat stalks, pounces and bats it. Key `Y` resets the yarn.
 - Laser: button or `L`. The cat chases the red dot.
 - Feed: button or `F`. A bowl appears and the cat walks over to eat.
+- House: the cat has a wooden house in the bottom-right corner of the desktop. It sleeps inside, sits on the roof, eats from the bowl and scratches the post. The house turns see-through over desktop icons so they stay usable.
 - Desktop icons: the cat reads icon positions with a small PowerShell helper (`desktop/icons.ps1`, Windows PowerShell 5.1, read-only). If icons are hidden or the helper fails, the cat still roams.
 - Sound: button or `M`.
 - Desktop tray menu: Feed, Toggle laser, Reset yarn, Sound, Show stats, Start with Windows, About / Credits, Updates, Quit. To quit, right-click the tray icon (near the clock, maybe under the ^ arrow) and choose **Quit**.

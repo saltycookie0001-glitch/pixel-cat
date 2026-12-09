@@ -6,13 +6,14 @@ import { decide, hungerSignal, reactCursor } from './brain.js';
 import { animDur } from './anim.js';
 import { BALL_ENTER, BALL_UPDATE, ballNotice, strike } from './ballplay.js';
 import { floorMin, descend, canPerch, roamPoint } from './roam.js';
+import { houseWindow, exitHouse } from './house.js';
 
 export const GRAV = 520;
 const STRIDE = 0.7; // fraction of sprite width covered per walk cycle
 const TURN_PAUSE = 0.15; // turning: stop, pause, flip instantly
 const POSE = { sit: 'sit', walk: 'walk', groom: 'groom', stretch: 'stretch', sleep: 'sleep', pounce: 'pounce', scared: 'scared',
   eat: 'sit', pet: 'sit', grumpy: 'sit', annoyed: 'sit', look: 'sit', stalk: 'walk', crouch: 'sit', bat: 'play' }; // crouch/windup use the low sit pose (the pounce sprite is a mid-air leap)
-const BUSY = new Set(['pounce', 'bat', 'crouch', 'pet', 'eat', 'scared', 'grumpy', 'annoyed', 'hop', 'rummage']);
+const BUSY = new Set(['pounce', 'bat', 'crouch', 'pet', 'eat', 'scared', 'grumpy', 'annoyed', 'hop', 'rummage', 'enter', 'chore']);
 const ENTER = { ...BALL_ENTER }, UPDATE = { ...BALL_UPDATE };
 export const margin = (g) => (g.desktop ? 20 : clamp(g.W * 0.07, 14, 24)); // desktop: half a wide pose + edge room
 
@@ -22,6 +23,7 @@ export function addStates(s) { Object.assign(ENTER, s.enter); Object.assign(UPDA
 export function setState(g, name, o = {}) {
   const c = g.cat;
   if (c.perch && !canPerch(name)) return descend(g, c, () => setState(g, name, o)); // hop off the icon first
+  if (c.inHouse && name !== 'sleep' && name !== 'enter') exitHouse(g, c); // woke up inside: step out of the door
   if (g.debug) console.debug('[cat] t=' + g.time.toFixed(0) + ' ' + c.state + '->' + name + (o.goal ? '(' + o.goal.kind + ')' : '') + ' E' + c.stats.energy.toFixed(0) + ' H' + c.stats.hunger.toFixed(0) + ' M' + c.stats.mood.toFixed(0) + ' x' + c.x.toFixed(0));
   if (c.state === 'sleep' && name !== 'sleep') c.purring = false;
   c.state = name; c.t = 0; c.pose = POSE[name]; c.goal = o.goal || null; c.ox = 0; c.bobY = 0; c.turnWait = 0; c.vy = 0;
@@ -60,6 +62,7 @@ export function updateCat(g, dt) {
     c.y = clamp(c.y + c.vy * dt, floorMin(g), g.gy);
   }
   separateBall(g, c, dt);
+  c.fade = approach(c.fade, c.inHouse ? 0 : 1, 3 * dt);
   c.springs(dt);
 }
 
@@ -74,7 +77,7 @@ function land(g, c, v) {
 // The cat's body never overlaps a ball on the ground: a ball under it is shoved out sideways (it rolls away).
 function separateBall(g, c, dt) {
   const b = g.ball, min = g.sprites.sit.w * c.ku * 0.3, d = b.x - c.x;
-  if (b.drag || c.z > 6 || Math.abs(d) >= min || b.y < g.gy + g.groundOff - b.r - 8 || Math.abs(c.y - g.gy) > 8) return; // only a cat on the ball's floor line
+  if (b.drag || c.z > 6 || Math.abs(d) >= min || b.y < g.gy + g.groundOff - b.r - 8 || Math.abs(c.y - g.gy) > 8 || c.inHouse) return; // only a cat on the ball's floor line
   b.vx += (sgn(d) || -c.face) * ((min - Math.abs(d)) * 12 + 40) * dt;
 }
 
@@ -150,7 +153,10 @@ UPDATE.stretch = (g, c) => {
 };
 UPDATE.sleep = (g, c, dt) => {
   c.vx = 0; c.zT -= dt;
-  if (c.zT <= 0) { c.zT = 1.4; const b = c.box(g.sprites, c.y); g.fx.emit('z', c.x + c.face * 12, b.t + 4, { life: 2.4 }); }
+  if (c.zT <= 0) {
+    c.zT = 1.4; const b = c.box(g.sprites, c.y), w = c.inHouse && houseWindow(g); // asleep inside: z's float out of the round window
+    g.fx.emit('z', w ? w.x : c.x + c.face * 12, w ? w.y : b.t + 4, { life: 2.4 });
+  }
   const s = c.stats;
   // Sleep at least ~45-60 s and until mostly rested (energy >= 85); food wakes it; hard cap 150 s. Then a long no-sleep cooldown.
   if ((g.bowl && s.hunger < 70 && c.t > 2) || (c.t > c.sleepMin && s.energy >= 85) || c.t > 150) { c.cd.sleep = rand(60, 100); setState(g, 'stretch'); c.greet = true; }

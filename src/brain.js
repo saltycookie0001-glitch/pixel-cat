@@ -3,6 +3,7 @@ import { clamp, rand, chance } from './util.js';
 import { setState, wander, goSleep, margin, notice } from './behaviors.js';
 import { startBall } from './ballplay.js';
 import { climb, rummage, canStand } from './roam.js';
+import { homeOk, roofOk, goHome, goRoof, goBowl, goPost } from './house.js';
 
 export const newTraits = () => {
   const r = () => +rand(0.15, 0.95).toFixed(2);
@@ -66,10 +67,15 @@ const ACTIONS = {
   // Desktop only: hop onto an icon and sit or nap there; rummage through the Recycle Bin.
   climb: [(g, c, T) => (!g.desktop || c.cd.climb > 0 || c.perch || c.stats.energy < 25 || !g.icons.some((i) => canStand(g, i)) ? 0 : 14 + T.curious * 25 + T.playful * 10), climb],
   rummage: [(g, c, T) => (!g.desktop || c.cd.bin > 0 || c.perch || c.stats.energy < 20 || !g.icons.some((i) => i.bin) ? 0 : 10 + T.curious * 30 + (c.stats.hunger < 50 ? 15 : 0)), rummage],
+  // Desktop only, with the house: sleep inside, sit on the roof, eat from the bowl, scratch the post.
+  home: [(g, c, T, h) => (!homeOk(g) || c.cd.home > 0 || c.perch ? 0 : 6 + Math.max(0, 70 - c.stats.energy) * 0.6 + T.lazy * 10 + (night(h) ? 12 : 0)), goHome],
+  roof: [(g, c, T) => (!roofOk(g) || c.cd.house > 0 || c.perch || c.stats.energy < 25 ? 0 : 8 + T.curious * 20 + T.playful * 10), goRoof],
+  bowl: [(g, c) => (!homeOk(g) || c.cd.house > 0 || c.perch || c.stats.hunger > 75 ? 0 : 8 + (75 - c.stats.hunger) * 0.5), goBowl],
+  post: [(g, c, T) => (!homeOk(g) || c.cd.house > 0 || c.perch || c.stats.energy < 30 ? 0 : 7 + T.playful * 20), goPost],
   followCursor: [(g, c, T) => (c.cd.follow > 0 || !pointerNear(g, 260) ? 0 : T.cuddly * 50), follow],
 };
 
-const LEAVES = new Set(['wander', 'playBall', 'zoomies', 'seekAttention', 'followCursor']);
+const LEAVES = new Set(['wander', 'playBall', 'zoomies', 'seekAttention', 'followCursor', 'home', 'bowl', 'post']);
 
 export function decide(g, c) {
   if (notice(g, c)) return;

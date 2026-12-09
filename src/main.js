@@ -10,6 +10,7 @@ import { makeBall, stepBall } from './physics.js';
 import { drawBall, drawBowl, drawLaser, drawJunk } from './props.js';
 import { updateCat, driftStats, isActive, setState, addStates } from './behaviors.js';
 import { ROAM, setIcons, climb, rummage } from './roam.js';
+import { HOUSE, loadHouse, layoutHouse, drawHouse, goHome, goRoof, goBowl, goPost } from './house.js';
 import { onCatClick } from './reactions.js';
 import { bindInput } from './input.js';
 import { createUI } from './ui.js';
@@ -33,7 +34,7 @@ if (saved.t) driftStats(stats, false, false, Math.min((Date.now() - saved.t) / 1
 
 const sound = new Sound();
 const sprites = makeSprites();
-addStates(ROAM); // desktop-only states: hop, rummage
+addStates(ROAM); addStates(HOUSE); // desktop-only states: hop, rummage, enter, chore
 const g = {
   W: 0, H: 0, P: 4, gy: 0, time: 0, sprites, audio: sound, fx: new Particles(), scene: desktop ? new DesktopScene() : new Scene(), desktop, groundOff: desktop ? 0 : 3, exactH: 0, icons: [], iconRaw: null, junk: null,
   cat: new Cat(stats, 100), ball: makeBall(60, 20), laser: { on: false, vis: false, x: 0, y: 0, hit: 0 },
@@ -42,7 +43,7 @@ const g = {
 g.ball.onBounce = (v) => sound.thud(v);
 const blinker = new Blinker();
 g.cat.sprites = sprites;
-if (location.search.includes('debug')) window.__pixelCat = { g, setState, stats, climb, rummage, step }; // test hook
+if (location.search.includes('debug')) window.__pixelCat = { g, setState, stats, climb, rummage, step, goHome, goRoof, goBowl, goPost }; // test hook
 
 const ui = createUI({
   feed() { sound.tick(); feed(); },
@@ -110,6 +111,7 @@ function layout() {
   } else { g.cat.x = W * 0.4; g.cat.y = g.gy; }
   if (!desktop) g.cat.y = g.gy;
   if (desktop && g.iconRaw) setIcons(g, g.iconRaw); // cssU may have changed
+  if (desktop) layoutHouse(g);
   g.ball.x = clamp(g.ball.x, g.ball.r, W - g.ball.r);
   g.cat.x = clamp(g.cat.x, 20, W - 20);
   ctx.imageSmoothingEnabled = false;
@@ -119,6 +121,7 @@ layout();
 resetYarn();
 g.ball.x = g.W * 0.75;
 
+if (desktop) loadHouse(g);
 bindInput(canvas, g, { gesture, catClick: () => onCatClick(g) });
 if (desktop) {
   setupDesktop(g, { stats, sound, commands: { feed() { gesture(); feed(); }, laser: toggleLaser, yarn: resetYarn, sound() { gesture(); setSound(!sound.on); } } });
@@ -152,6 +155,7 @@ function render(t) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   g.scene.draw(ctx);
   g.scene.drawMotes(ctx, t);
+  drawHouse(ctx, P, g);
   if (g.bowl) drawBowl(ctx, P, g.bowl.x, g.gy + (desktop ? 0 : 6), g.bowl.food);
   if (g.junk) drawJunk(ctx, P, g.junk);
   g.cat.draw(ctx, P, sprites, g.cat.y, t);

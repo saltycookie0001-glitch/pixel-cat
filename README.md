@@ -15,6 +15,10 @@ Requires Windows 10 or 11, 64-bit.
 
 The app is not code-signed. Windows SmartScreen may show "Windows protected your PC". Click **More info**, then **Run anyway**.
 
+## Updates
+
+The tray menu shows the version and an update item. The installed build checks GitHub Releases 10 seconds after start, then every 6 hours. Choose **Update available** to download, then **Restart to update**. The portable build cannot replace itself: its menu item opens the download page. Version 1.0.0 has no updater, so install 1.1.0 by hand once.
+
 ## Features and controls
 
 - The cat has needs (energy, hunger, mood) and a personality that is rolled once and saved. It picks what to do from those, the time of day and what it did recently.
@@ -24,7 +28,7 @@ The app is not code-signed. Windows SmartScreen may show "Windows protected your
 - Laser: button or `L`. The cat chases the red dot.
 - Feed: button or `F`. A bowl appears and the cat walks over to eat.
 - Sound: button or `M`.
-- Desktop tray menu: Feed, Toggle laser, Reset yarn, Sound, Show stats, Start with Windows, About / Credits, Quit. To quit, right-click the tray icon (near the clock, maybe under the ^ arrow) and choose **Quit**.
+- Desktop tray menu: Feed, Toggle laser, Reset yarn, Sound, Show stats, Start with Windows, About / Credits, Updates, Quit. To quit, right-click the tray icon (near the clock, maybe under the ^ arrow) and choose **Quit**.
 
 Mood, energy and fullness drift over time and are saved locally.
 

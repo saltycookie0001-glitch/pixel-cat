@@ -2,6 +2,7 @@
 const { app, BrowserWindow, Tray, Menu, screen, ipcMain, nativeImage, Notification, protocol, session, dialog } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const updater = require('./updater.cjs');
 
 // Packaged: the asar root. Dev (electron desktop/main.cjs): the project folder.
 const ROOT = app.isPackaged ? app.getAppPath() : path.resolve(__dirname, '..');
@@ -57,6 +58,7 @@ function reposition() { if (win && !win.isDestroyed()) win.setBounds(petBounds()
 function send(name) { if (win && !win.isDestroyed()) win.webContents.send('command', name); }
 
 function buildMenu() {
+  if (!tray || tray.isDestroyed()) return;
   const login = app.getLoginItemSettings(LOGIN).openAtLogin;
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Feed', click: () => send('feed') },
@@ -68,6 +70,8 @@ function buildMenu() {
       app.setLoginItemSettings({ openAtLogin: i.checked, ...LOGIN });
     } },
     { label: 'About / Credits', click: showCredits },
+    { type: 'separator' },
+    ...updater.menuItems(),
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
   ]));
@@ -112,6 +116,7 @@ async function start() {
   tray = new Tray(fs.existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createFromPath(path.join(ROOT, 'assets', 'sprites', 'sit.png')).resize({ height: 32 })); // asar is read-only: never write here
   tray.setToolTip('Pixel Cat');
   buildMenu();
+  updater.init(buildMenu);
   tray.on('click', showStats);
 
   // ponytail: IPC payloads are validated by hand (3 channels); switch to a schema (zod) if the surface grows.

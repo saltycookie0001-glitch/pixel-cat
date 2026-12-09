@@ -1,13 +1,13 @@
 {
   "name": "pixel-cat",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "bun server.ts",
     "desktop": "electron desktop/main.cjs",
     "check": "bun build src/main.js --target=browser --outdir=.check && bun build server.ts --target=bun --outdir=.check && bun build desktop/main.cjs desktop/preload.cjs --target=node --external electron --outdir=.check && rm -rf .check",
-    "dist": "electron-builder --win portable nsis --x64",
+    "dist": "electron-builder --win portable nsis --x64 --publish never",
     "predist": "bun -e \"require('fs').copyFileSync('build/icon-src/tray_32.png','desktop/tray.png')\""
   },
   "trustedDependencies": [
@@ -36,7 +36,8 @@
       "assets/sounds/**",
       "CREDITS.txt",
       "package.json",
-      "!**/*.{py,gif,csv,md,map,ts}"
+      "!**/*.{py,gif,csv,md,map,ts}",
+      "!dev-app-update.yml"
     ],
     "asar": true,
     "win": {
@@ -66,6 +67,16 @@
     },
     "portable": {
       "artifactName": "Pixel-Cat-${version}-portable.${ext}"
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "saltycookie0001-glitch",
+        "repo": "pixel-cat"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

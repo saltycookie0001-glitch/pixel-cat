@@ -7,8 +7,9 @@ import { Cat } from './cat.js';
 import { Particles } from './particles.js';
 import { Sound } from './audio.js';
 import { makeBall, stepBall } from './physics.js';
-import { drawBall, drawBowl, drawLaser } from './props.js';
-import { updateCat, driftStats, isActive, setState } from './behaviors.js';
+import { drawBall, drawBowl, drawLaser, drawJunk } from './props.js';
+import { updateCat, driftStats, isActive, setState, addStates } from './behaviors.js';
+import { ROAM, setIcons, climb, rummage } from './roam.js';
 import { onCatClick } from './reactions.js';
 import { bindInput } from './input.js';
 import { createUI } from './ui.js';
@@ -32,15 +33,16 @@ if (saved.t) driftStats(stats, false, false, Math.min((Date.now() - saved.t) / 1
 
 const sound = new Sound();
 const sprites = makeSprites();
+addStates(ROAM); // desktop-only states: hop, rummage
 const g = {
-  W: 0, H: 0, P: 4, gy: 0, time: 0, sprites, audio: sound, fx: new Particles(), scene: desktop ? new DesktopScene() : new Scene(), desktop, groundOff: desktop ? 0 : 3, exactH: 0,
+  W: 0, H: 0, P: 4, gy: 0, time: 0, sprites, audio: sound, fx: new Particles(), scene: desktop ? new DesktopScene() : new Scene(), desktop, groundOff: desktop ? 0 : 3, exactH: 0, icons: [], iconRaw: null, junk: null,
   cat: new Cat(stats, 100), ball: makeBall(60, 20), laser: { on: false, vis: false, x: 0, y: 0, hit: 0 },
   traits, lastTouch: 0, pointerT: -1e9, hourOverride: new URLSearchParams(location.search).has('hour') ? Number(new URLSearchParams(location.search).get('hour')) : undefined, debug: location.search.includes('debug'), bowl: null, pointer: null, overCat: false, stroke: 0, petting: false,
 };
 g.ball.onBounce = (v) => sound.thud(v);
 const blinker = new Blinker();
 g.cat.sprites = sprites;
-if (location.search.includes('debug')) window.__pixelCat = { g, setState, stats }; // test hook
+if (location.search.includes('debug')) window.__pixelCat = { g, setState, stats, climb, rummage, step }; // test hook
 
 const ui = createUI({
   feed() { sound.tick(); feed(); },
@@ -86,7 +88,7 @@ window.addEventListener('keydown', (e) => {
 
 // ---- layout: integer pixel unit P (device px per world unit), DPR aware ----
 function layout() {
-  const dpr = window.devicePixelRatio || 1;
+  const dpr = window.devicePixelRatio || 1, oldGy = g.gy;
   const cw = Math.max(1, Math.floor(window.innerWidth * dpr)), ch = Math.max(1, Math.floor(window.innerHeight * dpr));
   canvas.width = cw; canvas.height = ch;
   const P = desktop ? Math.max(2, Math.round(2 * dpr)) : Math.max(2, Math.round(cw / 320)), oldW = g.W || 0;
@@ -96,14 +98,18 @@ function layout() {
   g.scene.build(W, H, P, g.exactH);
   g.gy = g.scene.gy;
   // ponytail: sprites scale uniformly by one factor (nearest-neighbour); source art is larger than the room's pixel unit.
-  const k = ((desktop ? 64 : clamp(W * 0.2, 40, 60)) * P) / sprites.sit.h;
+  // Desktop pet: the cat is 32 units (= 64 CSS px at 100% scale) tall, half of v1.1.
+  const k = ((desktop ? 32 : clamp(W * 0.2, 40, 60)) * P) / sprites.sit.h;
   g.cat.sc = k >= 1.5 ? Math.round(k) : k;
   g.cat.ku = g.cat.sc / P;
   g.cssU = dpr / P; // world units per CSS px
   if (oldW) {
     const r = W / oldW;
     g.cat.x *= r; g.ball.x *= r; if (g.bowl) g.bowl.x *= r;
-  } else g.cat.x = W * 0.4;
+    if (desktop && oldGy) g.cat.y = clamp(g.cat.y * (g.gy / oldGy), 0, g.gy); // resolution change: keep the cat at the same relative spot
+  } else { g.cat.x = W * 0.4; g.cat.y = g.gy; }
+  if (!desktop) g.cat.y = g.gy;
+  if (desktop && g.iconRaw) setIcons(g, g.iconRaw); // cssU may have changed
   g.ball.x = clamp(g.ball.x, g.ball.r, W - g.ball.r);
   g.cat.x = clamp(g.cat.x, 20, W - 20);
   ctx.imageSmoothingEnabled = false;
@@ -129,13 +135,14 @@ function step(dt) {
   blinker.update(g, dt);
   stepBall(g.ball, dt, { W: g.W, ground: g.gy + g.groundOff });
   g.fx.update(dt);
+  if (g.junk && (g.junk.age += dt) > 25) g.junk = null;
   g.laser.hit = Math.max(0, g.laser.hit - dt);
   sound.setPurr(g.cat.purring);
   driftStats(stats, isActive(g.cat), g.cat.state === 'sleep', dt);
   if (g.bowl && g.cat.state !== 'eat' && g.cat.state !== 'walk') { g.bowl.age = (g.bowl.age || 0) + dt; if (g.bowl.age > 15) { g.bowl = null; } }
   if ((uiT += dt) > 0.12) { uiT = 0; ui.update(stats); }
   if ((saveT += dt) > 4) { saveT = 0; persist(); }
-  if ((phaseT += dt) > 30) { phaseT = 0; const p = g.scene.phase; g.scene.build(g.W, g.H, g.P, g.exactH); if (p !== g.scene.phase) g.gy = g.scene.gy; }
+  if ((phaseT += dt) > 30) { phaseT = 0; const p = g.scene.phase; g.scene.build(g.W, g.H, g.P, g.exactH); if (p !== g.scene.phase) { g.gy = g.scene.gy; if (!desktop) g.cat.y = g.gy; } }
 }
 
 // ---- render ----
@@ -146,7 +153,8 @@ function render(t) {
   g.scene.draw(ctx);
   g.scene.drawMotes(ctx, t);
   if (g.bowl) drawBowl(ctx, P, g.bowl.x, g.gy + (desktop ? 0 : 6), g.bowl.food);
-  g.cat.draw(ctx, P, sprites, g.gy, t);
+  if (g.junk) drawJunk(ctx, P, g.junk);
+  g.cat.draw(ctx, P, sprites, g.cat.y, t);
   drawBall(ctx, P, g.ball, g.gy + g.groundOff);
   if (!(g.laser.hit > 0 && Math.floor(t * 20) % 2)) drawLaser(ctx, P, g.laser, t);
   g.fx.draw(ctx, P);
@@ -164,7 +172,9 @@ function frame(now) {
     while (acc >= STEP && n < 6 * SPEED) { step(STEP); acc -= STEP; n++; }
     if (n === 6 * SPEED) acc = 0;
     // Desktop pet idles on the taskbar all day: cap drawing at ~30 fps to save CPU (simulation still steps at 60 Hz).
-    if (!desktop || now - lastDraw >= 32) { render(now / 1000); lastDraw = now; }
+    // ponytail: ~30 fps while something moves, ~15 fps when the cat sits/sleeps (the full-screen transparent window is costly to repaint); upgrade: draw only dirty rects.
+    const c = g.cat, still = Math.abs(c.vx) + Math.abs(c.vy) < 1 && c.z === 0 && !g.fx.list.length && g.ball.speed < 1 && !g.ball.drag && !g.laser.on;
+    if (!desktop || now - lastDraw >= (still ? 66 : 32)) { render(now / 1000); lastDraw = now; }
   } catch (e) { if (!frame.failed) { frame.failed = true; console.error('[pixelcat] frame error (logged once)', e); } }
 }
 

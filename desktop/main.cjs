@@ -1,28 +1,29 @@
-// Pixel Cat desktop pet: one transparent, click-through strip window sitting on the taskbar.
+// Pixel Cat desktop pet: one transparent, click-through window covering the primary work area (the cat roams it).
 const { app, BrowserWindow, Tray, Menu, screen, ipcMain, nativeImage, Notification, protocol, session, dialog } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const updater = require('./updater.cjs');
+const icons = require('./icons.cjs');
 
 // Packaged: the asar root. Dev (electron desktop/main.cjs): the project folder.
 const ROOT = app.isPackaged ? app.getAppPath() : path.resolve(__dirname, '..');
-const WIN_H = 260;
 const DEBUG = process.env.PIXELCAT_DEBUG === '1';
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png' };
-let win = null, tray = null, timers = [], lastTip = '';
+let win = null, tray = null, timers = [], lastTip = '', helperFailed = false;
 let state = { mood: 0, energy: 0, hunger: 0, sound: false, laser: false };
 
 // Custom scheme gives a stable origin (pixelcat://app) so localStorage survives restarts (an http port would change).
 protocol.registerSchemesAsPrivileged([{ scheme: 'pixelcat', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 app.setName('Pixel Cat'); // own userData folder, set before the single-instance lock
 if (DEBUG) app.commandLine.appendSwitch('remote-debugging-port', '9444');
+if (process.env.PIXELCAT_USER_DATA) app.setPath('userData', process.env.PIXELCAT_USER_DATA); // test runs beside an installed copy (own instance lock)
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.setAppUserModelId('com.pixelcat.desktop');
   app.on('second-instance', () => {});
   app.whenReady().then(start);
   app.on('window-all-closed', () => app.quit());
-  app.on('before-quit', () => { timers.forEach(clearInterval); tray?.destroy(); });
+  app.on('before-quit', () => { timers.forEach(clearInterval); icons.stop(); tray?.destroy(); });
 }
 
 // Serves index.html, src/ and assets/ only. Rejects NUL bytes and anything resolving outside ROOT.
@@ -44,16 +45,10 @@ function registerAppProtocol() {
 }
 
 // ponytail: primary display only (the pet does not follow other monitors); upgrade: one window per display.
-// ponytail: only a bottom taskbar is detected (workArea shorter than the display, same top). Left/right/top or
-// auto-hidden taskbars fall back to the bottom edge of the screen. Upgrade: compare workArea on every edge.
-function petBounds() {
-  const d = screen.getPrimaryDisplay(), b = d.bounds, w = d.workArea;
-  const bottomTaskbar = w.x === b.x && w.width === b.width && w.y === b.y && w.height < b.height;
-  const bottom = bottomTaskbar ? w.y + w.height : b.y + b.height;
-  return { x: b.x, y: bottom - WIN_H, width: b.width, height: WIN_H };
-}
+// The window is the work area: the floor is the taskbar's top edge on any side; an auto-hidden taskbar leaves the full screen.
+function petBounds() { return screen.getPrimaryDisplay().workArea; }
 
-function reposition() { if (win && !win.isDestroyed()) win.setBounds(petBounds()); }
+function reposition() { if (win && !win.isDestroyed()) { win.setBounds(petBounds()); icons.refresh(); } }
 
 function send(name) { if (win && !win.isDestroyed()) win.webContents.send('command', name); }
 
@@ -61,6 +56,7 @@ function buildMenu() {
   if (!tray || tray.isDestroyed()) return;
   const login = app.getLoginItemSettings(LOGIN).openAtLogin;
   tray.setContextMenu(Menu.buildFromTemplate([
+    ...(helperFailed ? [{ label: 'Desktop helper failed (cat hidden)', enabled: false }, { type: 'separator' }] : []),
     { label: 'Feed', click: () => send('feed') },
     { label: 'Toggle laser', type: 'checkbox', checked: state.laser, click: () => send('laser') },
     { label: 'Reset yarn', click: () => send('yarn') },
@@ -93,13 +89,12 @@ async function start() {
   session.defaultSession.setPermissionCheckHandler(() => false);
   win = new BrowserWindow({
     ...petBounds(), frame: false, transparent: true, hasShadow: false, resizable: false, movable: false,
-    skipTaskbar: true, focusable: false, alwaysOnTop: true, show: false, backgroundColor: '#00000000',
+    skipTaskbar: true, focusable: false, alwaysOnTop: false, show: false, backgroundColor: '#00000000',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true,
       backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required',
     },
   });
-  win.setAlwaysOnTop(true, 'screen-saver');
   win.setIgnoreMouseEvents(true, { forward: true });
   const wc = win.webContents;
   const clickThrough = () => { if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(true, { forward: true }); };
@@ -109,7 +104,12 @@ async function start() {
   wc.on('render-process-gone', () => { clickThrough(); setTimeout(() => { if (!win.isDestroyed()) wc.reload(); }, 1000); });
   win.on('unresponsive', clickThrough);
   win.loadURL('pixelcat://app/index.html' + (DEBUG ? '?debug' : ''));
-  win.once('ready-to-show', () => win.showInactive());
+  // The pet lives on the desktop layer only: never above an app window. ponytail: icons.ps1 keeps the window just above the desktop
+  // window (Progman/WorkerW) with SetWindowPos (works on Win10/11 incl. 24H2). Reparenting into Progman/WorkerW was rejected: the 24H2 desktop layout
+  // changed and child windows of the desktop lose per-pixel transparency. The window is shown only after the helper confirms the z-order.
+  let pageReady = false, zReady = false;
+  const tryShow = () => { if (pageReady && zReady && win && !win.isDestroyed() && !win.isVisible()) win.showInactive(); };
+  win.once('ready-to-show', () => { pageReady = true; tryShow(); });
 
   // Tray icon: desktop/tray.png (32x32, made from sit.png).
   const iconPath = path.join(__dirname, 'tray.png');
@@ -137,19 +137,26 @@ async function start() {
   });
 
   // The window is click-through, so poll the cursor here and forward it (laser + hit-testing).
-  // Only sent while the cursor is near the strip; one null message when it leaves.
-  let last = '', near = false;
+  // Only sent while the cursor is over the window; one null message when it leaves.
+  let last = '', inside = false;
   timers.push(setInterval(() => {
     if (!win || win.isDestroyed()) return;
     const p = screen.getCursorScreenPoint(), b = win.getBounds();
-    if (p.y >= b.y - 200 && p.y <= b.y + b.height + 60) {
+    if (p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height) {
       const msg = { x: p.x - b.x, y: p.y - b.y }, key = msg.x + ',' + msg.y;
-      near = true;
+      inside = true;
       if (key !== last) { last = key; win.webContents.send('cursor', msg); }
-    } else if (near) { near = false; last = ''; win.webContents.send('cursor', null); }
+    } else if (inside) { inside = false; last = ''; win.webContents.send('cursor', null); }
   }, 33));
-  // Keep above the taskbar even after it gets focus.
-  timers.push(setInterval(() => { if (win && !win.isDestroyed()) win.setAlwaysOnTop(true, 'screen-saver'); }, 3000));
+
+  // Desktop icons (platforms, Recycle Bin): the probe refreshes every few seconds; the page also gets the last list after a (re)load.
+  const sendIcons = (list) => { if (win && !win.isDestroyed()) win.webContents.send('icons', list); };
+  wc.on('did-finish-load', () => sendIcons(icons.last()));
+  icons.start(sendIcons, win.getNativeWindowHandle(), () => { zReady = true; tryShow(); }, (failed) => {
+    if (failed === helperFailed) return;
+    helperFailed = failed; buildMenu();
+    if (failed) new Notification({ title: 'Pixel Cat', body: 'The desktop helper failed, so the cat stays hidden. See icons-helper.log in the app data folder.' }).show();
+  });
 
   for (const ev of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on(ev, reposition);
 }

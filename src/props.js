@@ -38,3 +38,17 @@ export function drawLaser(c, P, l, t) {
   c.globalAlpha = 0.3 * f; rect(c, P, x - 2, y - 2, 4, 4, '#ff3a3a');
   c.globalAlpha = 1; rect(c, P, x - 1, y - 1, 2, 2, '#ff2020'); rect(c, P, x, y, 1, 1, '#ffd0d0');
 }
+
+// Prop pulled out of the Recycle Bin: fish bone or crumpled paper. x, y = ground contact.
+export function drawJunk(c, P, j) {
+  const x = Math.round(j.x), y = Math.round(j.y);
+  c.globalAlpha = Math.min(1, (25 - j.age) / 3); // fades out at the end of its 25 s
+  if (j.kind === 'bone') {
+    rect(c, P, x - 5, y - 2, 10, 1, '#f2ead3');
+    for (const dx of [-3, -1, 1, 3]) rect(c, P, x + dx, y - 4, 1, 3, '#f2ead3');
+    rect(c, P, x - 8, y - 4, 3, 3, '#f2ead3'); rect(c, P, x - 7, y - 3, 1, 1, '#2b1d1a'); rect(c, P, x + 5, y - 4, 2, 4, '#d9cfb4');
+  } else {
+    rect(c, P, x - 3, y - 4, 6, 4, '#e8e4dc'); rect(c, P, x - 2, y - 5, 4, 1, '#f6f2ea'); rect(c, P, x - 3, y - 1, 6, 1, '#a9a396'); rect(c, P, x, y - 3, 2, 1, '#bfb9ab');
+  }
+  c.globalAlpha = 1;
+}

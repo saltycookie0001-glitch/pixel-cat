@@ -43,6 +43,7 @@ export class Particles {
       if (p.k === 'heart') { p.vy = -16; p.x += Math.sin(p.age * 5 + p.ph) * 8 * dt; }
       else if (p.k === 'z') { p.vy = -7; p.x += Math.sin(p.age * 3 + p.ph) * 5 * dt; }
       else if (p.k === 'dust') { p.vx *= 0.94; p.vy *= 0.96; }
+      else if (p.k === 'junk') p.vy += 160 * dt; // debris thrown out of the bin falls back
     }
     this.list = this.list.filter((p) => p.age < p.life);
   }
@@ -55,6 +56,8 @@ export class Particles {
       if (p.k === 'dust') {
         const s = 1 + Math.floor(f * 3);
         ctx.fillStyle = '#f2e6d0'; ctx.fillRect((x - 1) * P, (y - s) * P, s * P, s * P);
+      } else if (p.k === 'junk') {
+        ctx.fillStyle = ['#d8d2c4', '#8a7a5a', '#b9b09c'][Math.floor(p.ph) % 3]; ctx.fillRect(x * P, y * P, 2 * P, 2 * P);
       } else if (p.k === 'z') {
         ctx.globalAlpha = Math.max(0, a) * 0.35; blit(ctx, BM.z, x + 1, y + 1, P, ['#2b1d1a']);
         ctx.globalAlpha = Math.max(0, a); blit(ctx, BM.z, x, y, P, COL.z);

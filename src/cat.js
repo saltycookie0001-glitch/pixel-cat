@@ -26,13 +26,15 @@ function alphaOf(img) {
 export class Cat {
   constructor(stats, x) {
     Object.assign(this, {
-      stats, x, z: 0, vx: 0, vz: 0, face: 1, state: 'sit', pose: 'sit', t: 0, dur: 3, time: 0,
+      stats, x, y: 0, z: 0, vx: 0, vy: 0, vz: 0, perch: null, perchUntil: 0, face: 1, state: 'sit', pose: 'sit', t: 0, dur: 3, time: 0,
       sx: 1, sy: 1, vsx: 0, vsy: 0, ox: 0, bobY: 0, phase: 0, goal: null, idle: 0, petM: 0, petGap: 0,
       bats: 0, eye: 'open', stride: 0, chaseT: 0, pounces: 0, clicks: [], purring: false, sc: 1, ku: 1, landed: false, tx: 0,
-      cd: { sleep: 0, ball: 0, laser: 0, pet: 0, scared: 0, cry: 0, act: 0, zoom: 0, attn: 0, follow: 0, curious: 0 },
+      cd: { sleep: 0, ball: 0, laser: 0, pet: 0, scared: 0, cry: 0, act: 0, zoom: 0, attn: 0, follow: 0, curious: 0, climb: 0, bin: 0 },
       plays: 0, playLimit: 4, mem: [], lastMeal: -999, lastGroom: -999, lastStretch: -999, ev: [], evNext: [], synth: {}, hold: null, curT: 0, lastP: null, turnWait: 0, animT: 0, sprites: null,
     });
   }
+
+  spd() { return Math.hypot(this.vx, this.vy); }
 
   // What to draw now: animation frame (time- or distance-driven) > walk-cycle frame > blink variant > base sprite.
   // Eye blinks on animated poses paste the <pose>_half/_closed eye patch at eyeRect (only when the head does not move).
@@ -41,7 +43,7 @@ export class Cat {
     if (a) {
       const n = a.frames.length;
       let i;
-      if (DIST_POSES.has(this.pose)) i = Math.abs(this.vx) < 1 ? 0 : Math.floor((((this.stride % 1) + 1) % 1) * n);
+      if (DIST_POSES.has(this.pose)) i = this.spd() < 1 ? 0 : Math.floor((((this.stride % 1) + 1) % 1) * n);
       else {
         let k = Math.floor(this.animT * a.fps);
         const hold = this.hold || (this.state === 'scared' && a.loopRange); // e.g. butt wiggle 1-2, scared tremble 2-3
@@ -57,7 +59,7 @@ export class Cat {
       return { img, w: img.naturalWidth, h: img.naturalHeight, patch };
     }
     if (this.pose === 'walk' && s.frames) { // standing on a walk pose shows walk_0, never the old walk.png
-      const i = Math.abs(this.vx) < 1 ? 0 : Math.floor((((this.stride % 1) + 1) % 1) * s.frames.length);
+      const i = this.spd() < 1 ? 0 : Math.floor((((this.stride % 1) + 1) % 1) * s.frames.length);
       return { img: s.frames[i], w: s.w, h: s.h };
     }
     return { img: (this.eye !== 'open' && s[this.eye]) || s.img, w: s.w, h: s.h };

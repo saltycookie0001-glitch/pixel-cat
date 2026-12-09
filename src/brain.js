@@ -2,6 +2,7 @@
 import { clamp, rand, chance } from './util.js';
 import { setState, wander, goSleep, margin, notice } from './behaviors.js';
 import { startBall } from './ballplay.js';
+import { climb, rummage, canStand } from './roam.js';
 
 export const newTraits = () => {
   const r = () => +rand(0.15, 0.95).toFixed(2);
@@ -17,7 +18,7 @@ export function hungerSignal(g, c) {
   if (c.stats.hunger >= 25 || g.bowl || c.cd.cry > 0) return;
   c.cd.cry = rand(18, 25);
   g.audio.meow({ kind: 'hungry' });
-  g.fx.emit('bang', c.x + 4, c.box(g.sprites, g.gy).t + 2, { vy: -6, life: 1.6 });
+  g.fx.emit('bang', c.x + 4, c.box(g.sprites, c.y).t + 2, { vy: -6, life: 1.6 });
 }
 
 function zoomies(g, c) { // short run burst back and forth across the strip
@@ -30,7 +31,7 @@ function zoomies(g, c) { // short run burst back and forth across the strip
 
 function approachCursor(g, c, speed, stop, cb) {
   const p = g.pointer, m = margin(g);
-  setState(g, 'walk', { goal: { kind: 'point', x: clamp(p.x, m, g.W - m), speed, stop, cb } });
+  setState(g, 'walk', { goal: { kind: 'point', x: clamp(p.x, m, g.W - m), y: g.desktop ? p.y : undefined, speed, stop, cb } });
 }
 
 const seek = (g, c) => {
@@ -41,7 +42,7 @@ const seek = (g, c) => {
 const follow = (g, c) => { c.cd.follow = rand(25, 50); approachCursor(g, c, 26, 40); };
 
 const pointerKnown = (g) => g.pointer && g.time - (g.pointerT ?? -1e9) < 60;
-const pointerNear = (g, r) => pointerKnown(g) && Math.abs(g.pointer.x - g.cat.x) < r * g.cssU;
+const pointerNear = (g, r) => pointerKnown(g) && (g.desktop ? Math.hypot(g.pointer.x - g.cat.x, g.pointer.y - g.cat.y) : Math.abs(g.pointer.x - g.cat.x)) < r * g.cssU;
 
 // name -> [score(g,c,T,h), run(g,c)]
 const ACTIONS = {
@@ -62,14 +63,19 @@ const ACTIONS = {
     const quiet = g.time - (g.lastTouch ?? 0);
     return c.cd.attn > 0 || quiet < 150 || !pointerKnown(g) ? 0 : Math.min(70, (quiet - 150) / 2) * (0.4 + T.cuddly);
   }, seek],
+  // Desktop only: hop onto an icon and sit or nap there; rummage through the Recycle Bin.
+  climb: [(g, c, T) => (!g.desktop || c.cd.climb > 0 || c.perch || c.stats.energy < 25 || !g.icons.some((i) => canStand(g, i)) ? 0 : 14 + T.curious * 25 + T.playful * 10), climb],
+  rummage: [(g, c, T) => (!g.desktop || c.cd.bin > 0 || c.perch || c.stats.energy < 20 || !g.icons.some((i) => i.bin) ? 0 : 10 + T.curious * 30 + (c.stats.hunger < 50 ? 15 : 0)), rummage],
   followCursor: [(g, c, T) => (c.cd.follow > 0 || !pointerNear(g, 260) ? 0 : T.cuddly * 50), follow],
 };
 
+const LEAVES = new Set(['wander', 'playBall', 'zoomies', 'seekAttention', 'followCursor']);
+
 export function decide(g, c) {
   if (notice(g, c)) return;
-  const T = g.traits, h = hourOf(g), now = g.time, rows = [];
+  const T = g.traits, h = hourOf(g), now = g.time, rows = [], stay = c.perch && now < c.perchUntil; // perched cats stay a while
   for (const [name, [score]] of Object.entries(ACTIONS)) {
-    const base = score(g, c, T, h);
+    const base = stay && LEAVES.has(name) ? 0 : score(g, c, T, h);
     let s = base;
     if (base > 0) {
       for (const m of c.mem) if (m.a === name) s -= 22 * Math.exp(-(now - m.t) / 90); // novelty: recent repeats lose (never below 25% of base)
@@ -95,6 +101,6 @@ export function reactCursor(g, c, dt) {
   c.curT = 0; c.cd.curious = rand(8, 16);
   if (!chance(0.25 + 0.6 * T.curious)) return; // ignores it this time
   c.dur = Math.max(c.dur, c.t + 2.5); // stop and stare (no turning)
-  g.fx.emit('q', c.x + 4, c.box(g.sprites, g.gy).t, { vy: -5, life: 1.3 });
+  g.fx.emit('q', c.x + 4, c.box(g.sprites, c.y).t, { vy: -5, life: 1.3 });
   if (T.cuddly > 0.55 && chance(0.5) && c.cd.follow <= 0) follow(g, c);
 }

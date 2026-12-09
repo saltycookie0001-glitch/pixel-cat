@@ -5,21 +5,26 @@ import { reactToPet } from './reactions.js';
 import { decide, hungerSignal, reactCursor } from './brain.js';
 import { animDur } from './anim.js';
 import { BALL_ENTER, BALL_UPDATE, ballNotice, strike } from './ballplay.js';
+import { floorMin, descend, canPerch, roamPoint } from './roam.js';
 
 export const GRAV = 520;
 const STRIDE = 0.7; // fraction of sprite width covered per walk cycle
 const TURN_PAUSE = 0.15; // turning: stop, pause, flip instantly
 const POSE = { sit: 'sit', walk: 'walk', groom: 'groom', stretch: 'stretch', sleep: 'sleep', pounce: 'pounce', scared: 'scared',
   eat: 'sit', pet: 'sit', grumpy: 'sit', annoyed: 'sit', look: 'sit', stalk: 'walk', crouch: 'sit', bat: 'play' }; // crouch/windup use the low sit pose (the pounce sprite is a mid-air leap)
-const BUSY = new Set(['pounce', 'bat', 'crouch', 'pet', 'eat', 'scared', 'grumpy', 'annoyed']);
+const BUSY = new Set(['pounce', 'bat', 'crouch', 'pet', 'eat', 'scared', 'grumpy', 'annoyed', 'hop', 'rummage']);
 const ENTER = { ...BALL_ENTER }, UPDATE = { ...BALL_UPDATE };
-export const margin = (g) => clamp(g.W * 0.07, 14, 24);
+export const margin = (g) => (g.desktop ? 20 : clamp(g.W * 0.07, 14, 24)); // desktop: half a wide pose + edge room
+
+// roam.js registers the desktop-only states (hop, rummage) here (a direct import would be a load-order cycle).
+export function addStates(s) { Object.assign(ENTER, s.enter); Object.assign(UPDATE, s.update); Object.assign(POSE, s.pose); }
 
 export function setState(g, name, o = {}) {
   const c = g.cat;
+  if (c.perch && !canPerch(name)) return descend(g, c, () => setState(g, name, o)); // hop off the icon first
   if (g.debug) console.debug('[cat] t=' + g.time.toFixed(0) + ' ' + c.state + '->' + name + (o.goal ? '(' + o.goal.kind + ')' : '') + ' E' + c.stats.energy.toFixed(0) + ' H' + c.stats.hunger.toFixed(0) + ' M' + c.stats.mood.toFixed(0) + ' x' + c.x.toFixed(0));
   if (c.state === 'sleep' && name !== 'sleep') c.purring = false;
-  c.state = name; c.t = 0; c.pose = POSE[name]; c.goal = o.goal || null; c.ox = 0; c.bobY = 0; c.turnWait = 0;
+  c.state = name; c.t = 0; c.pose = POSE[name]; c.goal = o.goal || null; c.ox = 0; c.bobY = 0; c.turnWait = 0; c.vy = 0;
   c.synth = {}; c.hold = null; c.ev = []; c.evNext = [];
   ENTER[name]?.(g, c, o);
 }
@@ -50,6 +55,10 @@ export function updateCat(g, dt) {
   }
   if (!Number.isFinite(c.x) || !Number.isFinite(c.vx)) { c.x = g.W / 2; c.vx = 0; } // guard
   c.x = clamp(c.x + c.vx * dt, margin(g), g.W - margin(g));
+  if (g.desktop) { // free 2D roaming: y is the ground line under the cat (z is the jump height above it)
+    if (!Number.isFinite(c.y)) c.y = g.gy;
+    c.y = clamp(c.y + c.vy * dt, floorMin(g), g.gy);
+  }
   separateBall(g, c, dt);
   c.springs(dt);
 }
@@ -58,14 +67,14 @@ function land(g, c, v) {
   c.z = 0; c.vz = 0; c.landed = true; c.emit('land');
   const k = clamp(v / 260, 0.1, 0.5);
   c.squash(1 + k * 0.9, 1 - k * 0.9);
-  g.fx.dust(c.x - 7, g.gy, 2); g.fx.dust(c.x + 7, g.gy, 2);
+  g.fx.dust(c.x - 7, c.y, 2); g.fx.dust(c.x + 7, c.y, 2);
   if (v > 120) g.audio.thud(v * 0.6);
 }
 
 // The cat's body never overlaps a ball on the ground: a ball under it is shoved out sideways (it rolls away).
 function separateBall(g, c, dt) {
   const b = g.ball, min = g.sprites.sit.w * c.ku * 0.3, d = b.x - c.x;
-  if (b.drag || c.z > 6 || Math.abs(d) >= min || b.y < g.gy + g.groundOff - b.r - 8) return;
+  if (b.drag || c.z > 6 || Math.abs(d) >= min || b.y < g.gy + g.groundOff - b.r - 8 || Math.abs(c.y - g.gy) > 8) return; // only a cat on the ball's floor line
   b.vx += (sgn(d) || -c.face) * ((min - Math.abs(d)) * 12 + 40) * dt;
 }
 
@@ -85,6 +94,7 @@ export function notice(g, c) {
 }
 
 export function wander(g, c) {
+  if (g.desktop) return setState(g, 'walk', { goal: { kind: 'point', ...roamPoint(g, c) } });
   const m = margin(g);
   let d = rand(40, g.W * 0.45) * (chance(0.5) ? 1 : -1);
   if (c.x + d < m || c.x + d > g.W - m) d = -d;
@@ -92,7 +102,7 @@ export function wander(g, c) {
 }
 
 export function goSleep(g, c) {
-  if (chance(0.5) && Math.abs(g.scene.spotX - c.x) > 20) setState(g, 'walk', { goal: { kind: 'point', x: g.scene.spotX, then: 'sleep' } });
+  if (!g.desktop && chance(0.5) && Math.abs(g.scene.spotX - c.x) > 20) setState(g, 'walk', { goal: { kind: 'point', x: g.scene.spotX, then: 'sleep' } });
   else setState(g, 'sleep');
 }
 
@@ -104,12 +114,12 @@ ENTER.eat = (g, c) => { c.vx = 0; c.dur = 4.2; c.munchT = 0; };
 ENTER.grumpy = (g, c) => {
   c.vx = 0; c.cd.sleep = 60; c.dur = 2.2; c.stats.mood = Math.max(0, c.stats.mood - 8);
   g.audio.meow({ kind: 'angry' });
-  g.fx.emit('anger', c.x + 8, c.box(g.sprites, g.gy).t + 2, { life: 1.8 });
+  g.fx.emit('anger', c.x + 8, c.box(g.sprites, c.y).t + 2, { life: 1.8 });
 };
 ENTER.annoyed = (g, c) => { // no facing change: petting must never turn the cat
   c.vx = 0; c.dur = 1.1; c.cd.pet = 10; c.stats.mood = Math.max(0, c.stats.mood - 6);
   g.audio.meow({ kind: 'angry' });
-  g.fx.emit('anger', c.x, c.box(g.sprites, g.gy).t, { life: 1.4 });
+  g.fx.emit('anger', c.x, c.box(g.sprites, c.y).t, { life: 1.4 });
 };
 ENTER.scared = (g, c) => {
   c.dur = 1.5; c.vz = 150; c.vx = -sgn((g.pointer?.x ?? c.x - 1) - c.x || 1) * 50; c.cd.scared = 4;
@@ -123,7 +133,7 @@ ENTER.pounce = (g, c, o) => {
   if (pa && pa.events.leap !== undefined) { c.hold = [1, 2]; c.synth.coil = wind; } // frames 0-2 = crouch + wiggle loop; then 'coil' -> animation plays on to its own leap event
   else c.expect('leap', wind); // static fallback
 };
-ENTER.walk = (g, c) => { c.pose = Math.abs(c.vx) > 6 ? 'walk' : 'sit'; }; // never start on a standing walk pose
+ENTER.walk = (g, c) => { c.pose = c.spd() > 6 ? 'walk' : 'sit'; }; // never start on a standing walk pose
 ENTER.pet = (g, c) => { c.vx = 0; c.petGap = 0; c.heartT = 0; };
 
 UPDATE.sit = (g, c, dt) => {
@@ -140,7 +150,7 @@ UPDATE.stretch = (g, c) => {
 };
 UPDATE.sleep = (g, c, dt) => {
   c.vx = 0; c.zT -= dt;
-  if (c.zT <= 0) { c.zT = 1.4; const b = c.box(g.sprites, g.gy); g.fx.emit('z', c.x + c.face * 12, b.t + 4, { life: 2.4 }); }
+  if (c.zT <= 0) { c.zT = 1.4; const b = c.box(g.sprites, c.y); g.fx.emit('z', c.x + c.face * 12, b.t + 4, { life: 2.4 }); }
   const s = c.stats;
   // Sleep at least ~45-60 s and until mostly rested (energy >= 85); food wakes it; hard cap 150 s. Then a long no-sleep cooldown.
   if ((g.bowl && s.hunger < 70 && c.t > 2) || (c.t > c.sleepMin && s.energy >= 85) || c.t > 150) { c.cd.sleep = rand(60, 100); setState(g, 'stretch'); c.greet = true; }
@@ -159,7 +169,7 @@ UPDATE.pet = (g, c, dt) => { // never touches facing
   if (g.petting) {
     c.petGap = 0; c.heartT -= dt;
     c.stats.mood = Math.min(100, c.stats.mood + 7 * dt);
-    if (c.heartT <= 0) { c.heartT = 0.35; g.fx.emit('heart', c.x + rand(-8, 8), c.box(g.sprites, g.gy).t + 4); }
+    if (c.heartT <= 0) { c.heartT = 0.35; g.fx.emit('heart', c.x + rand(-8, 8), c.box(g.sprites, c.y).t + 4); }
   } else if ((c.petGap += dt) > 0.7) setState(g, 'sit');
   if (c.petM > 8) { c.petM = 0; setState(g, 'annoyed'); }
 };
@@ -208,51 +218,54 @@ UPDATE.pounce = (g, c, dt) => {
 };
 
 // Shared walking: eases speed, pauses ~0.15 s then flips instantly when reversing, drives walk-cycle frames by distance.
-// Returns true once within `stop` of tx.
-export function moveToward(g, c, dt, tx, speed, stop) {
+// Desktop mode walks in 2D toward (tx, ty); the web room only walks along x (ty is ignored there). Returns true once within `stop` of the target.
+export function moveToward(g, c, dt, tx, speed, stop, ty = c.y) {
   tx = clamp(tx, margin(g), g.W - margin(g)); // targets outside the walkable range could never be reached
-  const dx = tx - c.x, dir = sgn(dx), arrived = Math.abs(dx) <= stop;
-  let want = arrived ? 0 : dir * speed;
+  ty = g.desktop ? clamp(ty, floorMin(g), g.gy) : c.y;
+  const dx = tx - c.x, dy = ty - c.y, dist = Math.hypot(dx, dy), arrived = dist <= stop;
+  const dir = Math.abs(dx) > 2 ? sgn(dx) : 0; // vertical-only legs never flip the cat
+  let wx = arrived ? 0 : (dx / dist) * speed, wy = arrived ? 0 : (dy / dist) * speed;
   if (dir && !arrived && dir !== c.face) { // turn: stop, pause, instant flip
-    want = 0; c.turnWait += dt;
-    if (c.turnWait >= TURN_PAUSE && Math.abs(c.vx) < 20) { c.face = dir; c.turnWait = 0; }
+    wx = wy = 0; c.turnWait += dt;
+    if (c.turnWait >= TURN_PAUSE && c.spd() < 20) { c.face = dir; c.turnWait = 0; }
   } else c.turnWait = 0;
-  c.vx = approach(c.vx, want, 260 * dt);
-  const prev = Math.floor(c.phase);
-  c.phase += Math.abs(c.vx) * dt * 0.09;
-  const fast = Math.abs(c.vx) > 60, wk = g.sprites.walk;
+  c.vx = approach(c.vx, wx, 260 * dt); c.vy = approach(c.vy, wy, 260 * dt);
+  const sp = c.spd(), prev = Math.floor(c.phase);
+  c.phase += sp * dt * 0.09;
+  const fast = sp > 60, wk = g.sprites.walk;
   const run = g.sprites.run?.anim ? g.sprites.run : null;
-  if (c.pose === 'walk' || c.pose === 'run') c.stride += (Math.abs(c.vx) * dt) / ((c.pose === 'run' ? run.w : wk.w) * c.ku * STRIDE); // distance-driven: feet do not slide
+  if (c.pose === 'walk' || c.pose === 'run') c.stride += (sp * dt) / ((c.pose === 'run' ? run.w : wk.w) * c.ku * STRIDE); // distance-driven: feet do not slide
   c.bobY = -Math.abs(Math.sin(c.phase * Math.PI)) * (fast ? 2.4 : 1.4) * (wk.frames || run ? 0.25 : 1);
-  if (fast && Math.floor(c.phase) !== prev) g.fx.dust(c.x - c.face * 8, g.gy, 1);
-  const sp = Math.abs(c.vx); // hysteresis: no walk/sit/run flicker. Run frames are used for fast chases and zoomies.
+  if (fast && Math.floor(c.phase) !== prev) g.fx.dust(c.x - c.face * 8, c.y, 1);
+  // hysteresis: no walk/sit/run flicker. Run frames are used for fast chases and zoomies.
   c.pose = run && sp > (c.pose === 'run' ? 70 : 90) ? 'run' : sp > (c.pose === 'walk' || c.pose === 'run' ? 2.5 : 6) ? 'walk' : 'sit';
-  return arrived && Math.abs(c.vx) < 5;
+  return arrived && sp < 5;
 }
 
 UPDATE.walk = (g, c, dt) => {
   const goal = c.goal || { kind: 'point', x: c.x }, s = c.stats;
   const mood = 0.75 + s.mood / 400;
-  if (c.t > 20 && (goal.kind === 'point' || goal.kind === 'bowl')) return setState(g, 'sit'); // never walk forever
-  let tx = c.x, speed = 34 * mood, stop = 3;
+  if (c.t > (goal.max ?? 20) && (goal.kind === 'point' || goal.kind === 'bowl')) return setState(g, 'sit'); // never walk forever
+  let tx = c.x, ty = c.y, speed = 34 * mood, stop = 3;
   if (goal.kind === 'point') {
-    tx = goal.x; speed = (goal.speed || 34) * mood; stop = goal.stop ?? 3;
+    tx = goal.x; ty = goal.y ?? c.y; speed = (goal.speed || 34) * mood; stop = goal.stop ?? 3;
     if (!goal.then && !goal.busy && notice(g, c)) return;
     hungerSignal(g, c);
   } else if (goal.kind === 'bowl') {
     if (!g.bowl || g.bowl.food <= 0) return setState(g, 'sit');
-    tx = g.bowl.x - (sgn(g.bowl.x - c.x) || 1) * 14; speed = 55; stop = 2;
+    tx = g.bowl.x - (sgn(g.bowl.x - c.x) || 1) * 14; ty = g.gy; speed = 55; stop = 2;
   } else if (goal.kind === 'laser') {
     if (!g.laser.on || !g.laser.vis || s.energy < 6) return setState(g, 'sit');
-    c.chaseT += dt; tx = g.laser.x;
-    const d = Math.abs(tx - c.x);
+    c.chaseT += dt; tx = g.laser.x; ty = g.laser.y + 1;
+    const d = g.desktop ? Math.hypot(tx - c.x, clamp(ty, floorMin(g), g.gy) - c.y) : Math.abs(tx - c.x);
     speed = d > 60 ? 95 : d > 20 ? 62 : 40; stop = 8;
     if (c.chaseT > 30) { c.cd.laser = 6; return setState(g, 'sit'); }
     if (d < 22 && c.cd.act <= 0 && c.t > 0.2) return setState(g, 'pounce', { tx, kind: 'laser' });
   }
-  if (moveToward(g, c, dt, tx, speed, stop)) {
+  if (moveToward(g, c, dt, tx, speed, stop, ty)) {
     goal.cb?.();
     if (goal.queue?.length) setState(g, 'walk', { goal: { ...goal, x: goal.queue.shift() } });
+    else if (goal.next) goal.next(g, c); // e.g. climb: continue with a hop
     else if (goal.kind === 'point') setState(g, goal.then || 'sit');
     else if (goal.kind === 'bowl') { c.face = sgn(g.bowl.x - c.x) || c.face; setState(g, 'eat'); }
   }

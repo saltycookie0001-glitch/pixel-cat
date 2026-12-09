@@ -1,4 +1,6 @@
-// Desktop-pet glue (Electron preload bridge): tray commands, cursor polling, click-through toggling.
+// Desktop-pet glue (Electron preload bridge): tray commands, cursor polling, click-through toggling, desktop icons.
+import { setIcons } from './roam.js';
+
 export function setupDesktop(g, api) {
   const dp = window.desktopPet;
   let interactive = false, down = false, cur = null;
@@ -7,7 +9,7 @@ export function setupDesktop(g, api) {
     interactive = v; dp.setInteractive(v);
     if (!v) g.overCat = false;
   };
-  const hit = (p) => g.cat.hitPixel(g.sprites, g.P, g.gy, p.x, p.y) ||
+  const hit = (p) => g.cat.hitPixel(g.sprites, g.P, g.cat.y, p.x, p.y) ||
     Math.hypot(p.x - g.ball.x, p.y - g.ball.y) <= g.ball.r + 4 ||
     !!(g.bowl && Math.abs(p.x - g.bowl.x) <= 9 && p.y >= g.gy - 11 && p.y <= g.gy + 2);
   const evaluate = () => {
@@ -22,7 +24,7 @@ export function setupDesktop(g, api) {
     cur = { x, y };
     const p = { x: x * g.cssU, y: y * g.cssU };
     g.pointer = p; g.pointerT = g.time;
-    if (g.laser.on) { g.laser.x = p.x; g.laser.y = g.gy - 1; g.laser.vis = true; }
+    if (g.laser.on) { g.laser.x = p.x; g.laser.y = p.y; g.laser.vis = true; }
     evaluate();
   });
   window.addEventListener('pointerdown', () => { down = true; }, true);
@@ -30,6 +32,7 @@ export function setupDesktop(g, api) {
   window.addEventListener('pointerup', up, true);
   window.addEventListener('pointercancel', up, true);
 
+  dp.onIcons((list) => setIcons(g, list));
   dp.onCommand((name) => { if (Object.hasOwn(api.commands, name)) api.commands[name](); });
   setInterval(() => dp.sendState({ ...api.stats, sound: api.sound.on, laser: g.laser.on }), 1500);
   // Re-check hit state while the cat moves under a still cursor.

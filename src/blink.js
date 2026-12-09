@@ -33,7 +33,7 @@ export class Blinker {
           c.eye = 'open';
           if (this.slow) { // reward
             this.slow = false; this.cool = COOLDOWN;
-            g.fx.emit('heart', c.x + c.face * 6, c.box(g.sprites, g.gy).t + 6, { life: 1.1 });
+            g.fx.emit('heart', c.x + c.face * 6, c.box(g.sprites, c.y).t + 6, { life: 1.1 });
             c.stats.mood = Math.min(100, c.stats.mood + 3);
           }
           this.next = rand(2.5, 6);
@@ -43,7 +43,7 @@ export class Blinker {
     }
     // slow blink trigger: pointer near, still, cat calm
     const k = g.cssU, p = g.pointer, calm = c.state === 'sit' && c.t > 0.5 && !g.petting && !g.laser.on && !g.ball.drag;
-    if (p && calm && this.cool <= 0 && Math.abs(p.x - c.x) < CALM_RADIUS_PX * k && Math.abs(p.y - (c.box(g.sprites, g.gy).t + 10)) < CALM_RADIUS_PX * k) {
+    if (p && calm && this.cool <= 0 && Math.abs(p.x - c.x) < CALM_RADIUS_PX * k && Math.abs(p.y - (c.box(g.sprites, c.y).t + 10)) < CALM_RADIUS_PX * k) {
       if (!this.anchor || Math.hypot(p.x - this.anchor.x, p.y - this.anchor.y) > STILL_PX * k) { this.anchor = { x: p.x, y: p.y }; this.still = 0; }
       else if ((this.still += dt) >= STILL_TIME) { this.still = 0; this.start(SLOW, true); return; }
     } else { this.anchor = null; this.still = 0; }

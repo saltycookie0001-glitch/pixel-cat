@@ -9,12 +9,12 @@ export function bindInput(canvas, g, api) {
     return { x: ((e.clientX - r.left) * (canvas.width / r.width)) / g.P, y: ((e.clientY - r.top) * (canvas.height / r.height)) / g.P };
   };
   const hitCat = (p) => {
-    if (g.desktop) return g.cat.hitPixel(g.sprites, g.P, g.gy, p.x, p.y);
+    if (g.desktop) return g.cat.hitPixel(g.sprites, g.P, g.cat.y, p.x, p.y);
     const b = g.cat.box(g.sprites, g.gy), padX = (b.r - b.l) * 0.12;
     return p.x > b.l + padX && p.x < b.r - padX && p.y > b.t + 2 && p.y < b.b;
   };
   const hitBall = (p, touch) => Math.hypot(p.x - g.ball.x, p.y - g.ball.y) <= g.ball.r + (touch ? 9 : 4);
-  const moveLaser = (p) => { if (g.laser.on) { g.laser.x = p.x; g.laser.y = g.desktop ? g.gy - 1 : p.y; g.laser.vis = true; } };
+  const moveLaser = (p) => { if (g.laser.on) { g.laser.x = p.x; g.laser.y = p.y; g.laser.vis = true; } };
 
   canvas.addEventListener('pointerdown', (e) => {
     api.gesture();

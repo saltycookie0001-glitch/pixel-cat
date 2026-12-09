@@ -1,6 +1,6 @@
 # Pixel Cat
 
-A pixel-art cat that lives on your Windows taskbar. It walks, naps, grooms, chases yarn and your cursor, and meows. It also runs as a web page.
+A pixel-art cat that lives on your Windows desktop. It roams the whole desktop, hops onto your desktop icons to sit or nap, rummages through the Recycle Bin, naps, grooms, chases yarn and your cursor, and meows. It stays on the desktop layer: app windows always cover it. It also runs as a web page.
 
 ![Pixel Cat walking and sitting](docs/preview.gif)
 
@@ -27,6 +27,7 @@ The tray menu shows the version and an update item. The installed build checks G
 - Drag and throw the yarn ball. The cat stalks, pounces and bats it. Key `Y` resets the yarn.
 - Laser: button or `L`. The cat chases the red dot.
 - Feed: button or `F`. A bowl appears and the cat walks over to eat.
+- Desktop icons: the cat reads icon positions with a small PowerShell helper (`desktop/icons.ps1`, Windows PowerShell 5.1, read-only). If icons are hidden or the helper fails, the cat still roams.
 - Sound: button or `M`.
 - Desktop tray menu: Feed, Toggle laser, Reset yarn, Sound, Show stats, Start with Windows, About / Credits, Updates, Quit. To quit, right-click the tray icon (near the clock, maybe under the ^ arrow) and choose **Quit**.
 

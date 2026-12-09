@@ -1,0 +1,35 @@
+{
+ "sit": {
+  "frames": 8,
+  "fps": 5,
+  "loop": true,
+  "eyeRect": [
+   29,
+   46,
+   72,
+   26
+  ],
+  "headMoves": false,
+  "events": {
+   "earTwitch": 5,
+   "tailPeak": 6,
+   "inhale": 4
+  }
+ },
+ "sleep": {
+  "frames": 6,
+  "fps": 5,
+  "loop": true,
+  "eyeRect": [
+   34,
+   55,
+   62,
+   26
+  ],
+  "headMoves": false,
+  "events": {
+   "tailFlick": 3,
+   "inhalePeak": 2
+  }
+ }
+}

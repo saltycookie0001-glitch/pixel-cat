@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<meta name="theme-color" content="#2b1d1a">
+<title>Pixel Cat</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+<canvas id="stage" role="img" aria-label="A pixel cat living in a cozy room. Pet it, feed it, play with yarn or a laser pointer."></canvas>
+<div id="vignette" aria-hidden="true"></div>
+
+<section id="hud" aria-label="Cat stats">
+  <div class="stat"><span>Mood</span><div class="bar" id="bar-mood" role="progressbar" aria-label="Mood" aria-valuemin="0" aria-valuemax="100" style="--c:#ff7aa2"><i></i></div></div>
+  <div class="stat"><span>Energy</span><div class="bar" id="bar-energy" role="progressbar" aria-label="Energy" aria-valuemin="0" aria-valuemax="100" style="--c:#ffd166"><i></i></div></div>
+  <div class="stat"><span>Fed</span><div class="bar" id="bar-hunger" role="progressbar" aria-label="Hunger (full means well fed)" aria-valuemin="0" aria-valuemax="100" style="--c:#8fd694"><i></i></div></div>
+</section>
+
+<nav id="dock" aria-label="Actions">
+  <button id="btn-feed" type="button" aria-label="Feed the cat (F)">Feed <kbd>F</kbd></button>
+  <button id="btn-laser" type="button" aria-pressed="false" aria-label="Toggle laser pointer (L)">Laser <kbd>L</kbd></button>
+  <button id="btn-yarn" type="button" aria-label="Reset the yarn ball (Y)">Yarn <kbd>Y</kbd></button>
+  <button id="btn-sound" type="button" aria-pressed="false" aria-label="Sound off. Press to turn sound on (M)">Sound off <kbd>M</kbd></button>
+</nav>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

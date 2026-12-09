@@ -1,0 +1,100 @@
+// Utility-based behaviour brain: needs + persisted personality + short memory + time-of-day routines.
+import { clamp, rand, chance } from './util.js';
+import { setState, wander, goSleep, margin, notice } from './behaviors.js';
+import { startBall } from './ballplay.js';
+
+export const newTraits = () => {
+  const r = () => +rand(0.15, 0.95).toFixed(2);
+  return { playful: r(), lazy: r(), cuddly: r(), curious: r() };
+};
+
+const hourOf = (g) => g.hourOverride ?? new Date().getHours();
+const night = (h) => h >= 22 || h < 6;
+const evening = (h) => h >= 18 && h < 23;
+
+// A hungry cat with no bowl complains: meow (muted if sound is off) + a small "!" above the head.
+export function hungerSignal(g, c) {
+  if (c.stats.hunger >= 25 || g.bowl || c.cd.cry > 0) return;
+  c.cd.cry = rand(18, 25);
+  g.audio.meow({ kind: 'hungry' });
+  g.fx.emit('bang', c.x + 4, c.box(g.sprites, g.gy).t + 2, { vy: -6, life: 1.6 });
+}
+
+function zoomies(g, c) { // short run burst back and forth across the strip
+  const m = margin(g), q = [];
+  let x = c.x;
+  for (let i = 0; i < 3; i++) { x = x < g.W / 2 ? rand(g.W * 0.65, g.W - m) : rand(m, g.W * 0.35); q.push(clamp(x, m, g.W - m)); }
+  c.cd.zoom = rand(300, 600);
+  setState(g, 'walk', { goal: { kind: 'point', x: q.shift(), speed: 165, queue: q, busy: true } });
+}
+
+function approachCursor(g, c, speed, stop, cb) {
+  const p = g.pointer, m = margin(g);
+  setState(g, 'walk', { goal: { kind: 'point', x: clamp(p.x, m, g.W - m), speed, stop, cb } });
+}
+
+const seek = (g, c) => {
+  c.cd.attn = rand(180, 300);
+  g.audio.meow({ kind: 'short' });
+  approachCursor(g, c, 48, 30, () => g.audio.meow({ kind: 'short' }));
+};
+const follow = (g, c) => { c.cd.follow = rand(25, 50); approachCursor(g, c, 26, 40); };
+
+const pointerKnown = (g) => g.pointer && g.time - (g.pointerT ?? -1e9) < 60;
+const pointerNear = (g, r) => pointerKnown(g) && Math.abs(g.pointer.x - g.cat.x) < r * g.cssU;
+
+// name -> [score(g,c,T,h), run(g,c)]
+const ACTIONS = {
+  sleep: [(g, c, T, h) => {
+    const e = c.stats.energy;
+    if (c.cd.sleep > 0 && e >= 5) return 0;
+    const need = Math.max(0, 65 - e) * 2.2;
+    const bonus = e < 60 ? (night(h) ? 25 : 0) + (h >= 13 && h < 15 ? 10 : 0) + (g.time - c.lastMeal < 120 ? 15 : 0) + T.lazy * 15 : 0;
+    return need + bonus;
+  }, goSleep],
+  groom: [(g, c) => 18 + (g.time - c.lastGroom > 240 ? 15 : 0) + (g.time - c.lastMeal < 90 ? 30 : 0), (g, c) => { c.lastGroom = g.time; setState(g, 'groom'); }],
+  wander: [(g, c, T) => 22 + T.curious * 30 + (c.stats.hunger < 25 ? 25 : 0) + (c.stats.energy > 60 ? 10 : -10) - T.lazy * 20, wander],
+  rest: [(g, c, T) => 20 + T.lazy * 25 + (c.stats.energy < 45 ? 10 : 0), (g, c, T) => { setState(g, 'sit'); c.dur = rand(3, 6 + T.lazy * 5); }],
+  stretch: [(g, c) => 6 + (g.time - c.lastStretch > 180 ? 10 : 0), (g, c) => { c.lastStretch = g.time; setState(g, 'stretch'); }],
+  playBall: [(g, c, T) => (c.cd.ball > 0 || c.stats.energy < 35 ? 0 : 15 + T.playful * 45 + (100 - c.stats.mood) * 0.1), startBall],
+  zoomies: [(g, c, T, h) => (c.cd.zoom > 0 || c.stats.energy < 55 ? 0 : (evening(h) ? 1 : h >= 5 && h < 7 ? 0.4 : 0) * T.playful * 45), zoomies],
+  seekAttention: [(g, c, T) => {
+    const quiet = g.time - (g.lastTouch ?? 0);
+    return c.cd.attn > 0 || quiet < 150 || !pointerKnown(g) ? 0 : Math.min(70, (quiet - 150) / 2) * (0.4 + T.cuddly);
+  }, seek],
+  followCursor: [(g, c, T) => (c.cd.follow > 0 || !pointerNear(g, 260) ? 0 : T.cuddly * 50), follow],
+};
+
+export function decide(g, c) {
+  if (notice(g, c)) return;
+  const T = g.traits, h = hourOf(g), now = g.time, rows = [];
+  for (const [name, [score]] of Object.entries(ACTIONS)) {
+    const base = score(g, c, T, h);
+    let s = base;
+    if (base > 0) {
+      for (const m of c.mem) if (m.a === name) s -= 22 * Math.exp(-(now - m.t) / 90); // novelty: recent repeats lose (never below 25% of base)
+      s = Math.max(base * 0.25, s) + rand(0, 8);
+    }
+    rows.push([name, Math.max(0, s)]);
+  }
+  rows.sort((a, b) => b[1] - a[1]);
+  const pick = rows[0][1] > 0 ? rows[0][0] : 'rest';
+  c.mem.push({ a: pick, t: now }); if (c.mem.length > 8) c.mem.shift();
+  if (g.debug) console.debug('[brain] t=' + now.toFixed(0) + ' pick=' + pick + ' | ' + rows.slice(0, 5).map(([n, s]) => n + ':' + s.toFixed(0)).join(' '));
+  ACTIONS[pick][1](g, c, T);
+}
+
+// Called while sitting: cats are independent, so the cursor is only sometimes interesting.
+export function reactCursor(g, c, dt) {
+  const T = g.traits, p = g.pointer;
+  if (!pointerKnown(g) || c.cd.curious > 0 || !pointerNear(g, 160)) { c.curT = 0; c.lastP = p && { x: p.x, y: p.y }; return; }
+  const moved = c.lastP ? Math.hypot(p.x - c.lastP.x, p.y - c.lastP.y) : 0;
+  c.lastP = { x: p.x, y: p.y };
+  c.curT = moved > 0.3 ? (c.curT || 0) + dt : 0;
+  if (c.curT < 0.4) return;
+  c.curT = 0; c.cd.curious = rand(8, 16);
+  if (!chance(0.25 + 0.6 * T.curious)) return; // ignores it this time
+  c.dur = Math.max(c.dur, c.t + 2.5); // stop and stare (no turning)
+  g.fx.emit('q', c.x + 4, c.box(g.sprites, g.gy).t, { vy: -5, life: 1.3 });
+  if (T.cuddly > 0.55 && chance(0.5) && c.cd.follow <= 0) follow(g, c);
+}

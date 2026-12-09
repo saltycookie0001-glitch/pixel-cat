@@ -1,0 +1,158 @@
+// Cat entity: position, springs (squash & stretch), rendering. AI lives in behaviors.js.
+import { clamp } from './util.js';
+
+const DIST_POSES = new Set(['walk', 'run']); // frames follow distance travelled, not time
+
+// ponytail: assumes source art faces right (true for current sprites); flip to -1 if art changes.
+export const NATIVE_FACING = 1;
+// Poses whose art faces LEFT (play: the striking paw is on the left). All other poses face right.
+const NATIVE = { stretch: -1, scared: -1, play: -1 };
+export const flipped = (pose, face) => face !== (NATIVE[pose] ?? NATIVE_FACING);
+
+const alphaCache = new WeakMap();
+function alphaOf(img) {
+  let a = alphaCache.get(img);
+  if (!a) {
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const x = c.getContext('2d', { willReadFrequently: true });
+    x.drawImage(img, 0, 0);
+    a = x.getImageData(0, 0, c.width, c.height).data;
+    alphaCache.set(img, a);
+  }
+  return a;
+}
+
+export class Cat {
+  constructor(stats, x) {
+    Object.assign(this, {
+      stats, x, z: 0, vx: 0, vz: 0, face: 1, state: 'sit', pose: 'sit', t: 0, dur: 3, time: 0,
+      sx: 1, sy: 1, vsx: 0, vsy: 0, ox: 0, bobY: 0, phase: 0, goal: null, idle: 0, petM: 0, petGap: 0,
+      bats: 0, eye: 'open', stride: 0, chaseT: 0, pounces: 0, clicks: [], purring: false, sc: 1, ku: 1, landed: false, tx: 0,
+      cd: { sleep: 0, ball: 0, laser: 0, pet: 0, scared: 0, cry: 0, act: 0, zoom: 0, attn: 0, follow: 0, curious: 0 },
+      plays: 0, playLimit: 4, mem: [], lastMeal: -999, lastGroom: -999, lastStretch: -999, ev: [], evNext: [], synth: {}, hold: null, curT: 0, lastP: null, turnWait: 0, animT: 0, sprites: null,
+    });
+  }
+
+  // What to draw now: animation frame (time- or distance-driven) > walk-cycle frame > blink variant > base sprite.
+  // Eye blinks on animated poses paste the <pose>_half/_closed eye patch at eyeRect (only when the head does not move).
+  frame(s) {
+    const a = s.anim;
+    if (a) {
+      const n = a.frames.length;
+      let i;
+      if (DIST_POSES.has(this.pose)) i = Math.abs(this.vx) < 1 ? 0 : Math.floor((((this.stride % 1) + 1) % 1) * n);
+      else {
+        let k = Math.floor(this.animT * a.fps);
+        const hold = this.hold || (this.state === 'scared' && a.loopRange); // e.g. butt wiggle 1-2, scared tremble 2-3
+        if (hold && k > hold[0]) k = hold[0] + ((k - hold[0]) % (hold[1] - hold[0] + 1));
+        i = a.loop ? k % n : Math.min(k, n - 1);
+      }
+      const img = a.frames[i], v = this.eye !== 'open' && s[this.eye] && !a.noBlink.has(i) && (a.eyeRects || a.headOffsets || !a.headMoves) && a.eyeRect;
+      let patch = null;
+      if (v) { // paste the closed/half eye patch where the eyes are on THIS frame
+        const d = a.eyeRects?.[i] || a.eyeRect, o = a.headOffsets?.[i] || [0, 0];
+        patch = { img: s[this.eye], src: a.eyeRect, dst: [d[0] + (a.eyeRects ? 0 : o[0]), d[1] + (a.eyeRects ? 0 : o[1]), d[2], d[3]] };
+      }
+      return { img, w: img.naturalWidth, h: img.naturalHeight, patch };
+    }
+    if (this.pose === 'walk' && s.frames) { // standing on a walk pose shows walk_0, never the old walk.png
+      const i = Math.abs(this.vx) < 1 ? 0 : Math.floor((((this.stride % 1) + 1) % 1) * s.frames.length);
+      return { img: s.frames[i], w: s.w, h: s.h };
+    }
+    return { img: (this.eye !== 'open' && s[this.eye]) || s.img, w: s.w, h: s.h };
+  }
+
+  animTick(dt) { // advance time-driven animation and fire its events (contact / land / leap / ...)
+    const a = this.sprites?.[this.pose]?.anim;
+    if (!a || DIST_POSES.has(this.pose)) return;
+    const k0 = Math.floor(this.animT * a.fps), n = a.frames.length;
+    this.animT += dt;
+    const k1 = Math.floor(this.animT * a.fps);
+    for (let k = k0 + 1; k <= k1; k++) {
+      if (!a.loop && k > n - 1) break;
+      const idx = a.loop ? k % n : k;
+      if (!this.hold) for (const [name, f] of Object.entries(a.events)) if (f === idx) this.emit(name); // held loops fire no events
+    }
+  }
+
+  squash(sx, sy) { this.sx = sx; this.sy = sy; }
+
+  springs(dt) {
+    if (this.pose !== this._lp) { // pose swap: hard cut + tiny squash
+      this.animT = 0;
+      if (this._lp && this.pose !== 'walk' && this._lp !== 'walk') this.squash(1.03, 0.96);
+      this._lp = this.pose;
+    }
+    this.vsx += ((1 - this.sx) * 260 - this.vsx * 16) * dt; this.sx += this.vsx * dt;
+    this.vsy += ((1 - this.sy) * 260 - this.vsy * 16) * dt; this.sy += this.vsy * dt;
+    if (!Number.isFinite(this.sx) || !Number.isFinite(this.sy)) { this.sx = this.sy = 1; this.vsx = this.vsy = 0; } // guard
+  }
+
+  // Helps events: states read c.took('contact'|'land'|'leap'); expect() = timed fallback when the pose has no animation event.
+  emit(n) { this.evNext.push(n); }
+  took(n) { return this.ev.includes(n); }
+  expect(n, t) { if (this.sprites?.[this.pose]?.anim?.events[n] === undefined) this.synth[n] = t; } // timed fallback only without an animation event
+  pollSynth() { for (const k in this.synth) if (this.t >= this.synth[k]) { this.evNext.push(k); delete this.synth[k]; } }
+  nextFrame() { this.ev = this.evNext; this.evNext = []; }
+
+  box(sprites, gy) {
+    const s = sprites[this.pose] || sprites.sit, k = this.ku, top = gy - this.z;
+    return { l: this.x - (s.w * k) / 2, r: this.x + (s.w * k) / 2, t: top - s.anchorY * k, b: top + (s.h - s.anchorY) * k };
+  }
+
+  draw(ctx, P, sprites, gy, time) {
+    const s = sprites[this.pose] || sprites.sit;
+    let sx = Number.isFinite(this.sx) ? this.sx : 1, sy = Number.isFinite(this.sy) ? this.sy : 1;
+    if (!s.anim) { // animated poses already breathe in their frames
+      if (this.pose === 'sleep') sy *= 1 + 0.035 * Math.sin(time * 1.6);
+      else if (this.pose === 'sit' || this.pose === 'groom') { sy *= 1 + 0.018 * Math.sin(time * 2.4); sx *= 1 - 0.008 * Math.sin(time * 2.4); }
+    }
+    sx = clamp(sx, 0.5, 1.6); sy = clamp(sy, 0.5, 1.6); // guard: a stuck scale must never hide the cat
+    const cx = Math.round((this.x + this.ox) * P), cy = Math.round((gy - this.z + this.bobY) * P);
+    if (!Number.isFinite(cx) || !Number.isFinite(cy)) return;
+    const f = this.frame(s);
+    this.shadow(ctx, P, gy, f);
+    this.layer(ctx, f, flipped(this.pose, this.face), cx, cy, sx, sy);
+  }
+
+  layer(ctx, f, flip, cx, cy, sx, sy) {
+    const dw = Math.max(1, Math.round(f.w * this.sc * sx)), dh = Math.max(1, Math.round(f.h * this.sc * sy));
+    const ax = Math.round(dw / 2), ay = dh; // sprites are cropped tight: the bottom edge is the ground contact
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (flip) ctx.scale(-1, 1);
+    if (f.img) {
+      ctx.drawImage(f.img, -ax, -ay, dw, dh);
+      if (f.patch) {
+        const [sx0, sy0, sw, sh] = f.patch.src, [ex, ey, ew, eh] = f.patch.dst, kx = dw / f.w, ky = dh / f.h;
+        ctx.drawImage(f.patch.img, sx0, sy0, sw, sh, -ax + ex * kx, -ay + ey * ky, ew * kx, eh * ky);
+      }
+    } else { ctx.fillStyle = '#d9a066'; ctx.fillRect(-ax, -ay, dw, dh); ctx.fillStyle = '#8a5a30'; ctx.fillRect(-ax, -ay, dw, Math.max(2, dh * 0.08)); }
+    ctx.restore();
+  }
+
+  // Desktop mode click-through: is the opaque sprite pixel under world point (wx, wy)?
+  hitPixel(sprites, P, gy, wx, wy) {
+    const f = this.frame(sprites[this.pose] || sprites.sit), img = f.img;
+    if (!img) return false;
+    const dw = Math.round(f.w * this.sc * this.sx), dh = Math.round(f.h * this.sc * this.sy);
+    let lx = wx * P - (this.x + this.ox) * P;
+    if (flipped(this.pose, this.face)) lx = -lx;
+    const u = Math.floor(((lx + Math.round(dw / 2)) / dw) * img.naturalWidth);
+    const v = Math.floor(((wy * P - (gy - this.z + this.bobY) * P + dh) / dh) * img.naturalHeight);
+    if (u < 0 || v < 0 || u >= img.naturalWidth || v >= img.naturalHeight) return false;
+    return alphaOf(img)[(v * img.naturalWidth + u) * 4 + 3] > 24;
+  }
+
+  shadow(ctx, P, gy, f) {
+    const lift = clamp(this.z / 70, 0, 1), w = (f.w * this.ku * 0.5) * (1 - lift * 0.45);
+    ctx.fillStyle = '#1a0f0c';
+    ctx.globalAlpha = 0.26 * (1 - lift * 0.6);
+    for (let j = -2; j <= 2; j++) {
+      const hw = Math.round((w / 2) * Math.sqrt(1 - (j / 3) ** 2));
+      ctx.fillRect(Math.round(this.x - hw) * P, Math.round(gy + j) * P, hw * 2 * P, P);
+    }
+    ctx.globalAlpha = 1;
+  }
+}

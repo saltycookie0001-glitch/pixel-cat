@@ -1,0 +1,122 @@
+{
+ "pounce": {
+  "frames": 8,
+  "fps": 10,
+  "loop": false,
+  "eyeRect": [
+   182,
+   44,
+   62,
+   24
+  ],
+  "headMoves": true,
+  "headOffsets": [
+   [
+    0,
+    46
+   ],
+   [
+    -1,
+    46
+   ],
+   [
+    0,
+    45
+   ],
+   [
+    0,
+    48
+   ],
+   [
+    0,
+    2
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    -4,
+    24
+   ],
+   [
+    -2,
+    40
+   ]
+  ],
+  "events": {
+   "wiggleStart": 1,
+   "wiggleEnd": 2,
+   "coil": 3,
+   "leap": 4,
+   "air": 5,
+   "land": 7
+  }
+ },
+ "play": {
+  "frames": 6,
+  "fps": 12,
+  "loop": true,
+  "eyeRect": [
+   41,
+   40,
+   65,
+   29
+  ],
+  "headMoves": false,
+  "contactPoint": [
+   25,
+   167
+  ],
+  "events": {
+   "windup": 1,
+   "strike": 2,
+   "contact": 3,
+   "recoil": 4
+  }
+ },
+ "run": {
+  "frames": 6,
+  "fps": 14,
+  "loop": true,
+  "eyeRect": [
+   174,
+   84,
+   59,
+   22
+  ],
+  "headMoves": true,
+  "headOffsets": [
+   [
+    0,
+    23
+   ],
+   [
+    0,
+    11
+   ],
+   [
+    0,
+    -9
+   ],
+   [
+    0,
+    0
+   ],
+   [
+    0,
+    16
+   ],
+   [
+    0,
+    21
+   ]
+  ],
+  "events": {
+   "frontLand": 0,
+   "gather": 2,
+   "pushOff": 4,
+   "flight": 5
+  }
+ }
+}

@@ -1,0 +1,33 @@
+PIXEL CAT - SOUND CREDITS
+
+The cat meows in this app are real recordings from freesound.org.
+The purr, munch, hiss and other small sounds are synthesized in code.
+
+1. "cat meow" by tuberatanka
+   https://freesound.org/s/110011/
+   Licence: CC0 1.0 (public domain) https://creativecommons.org/publicdomain/zero/1.0/
+   Used as: meow_a (trimmed, faded, normalized)
+
+2. "Cat Meowing" by theshaggyfreak
+   https://freesound.org/s/274989/
+   Licence: Creative Commons Attribution 4.0 (CC BY 4.0) https://creativecommons.org/licenses/by/4.0/
+   Used as: hungry, meow_e, meow_f, meow_g
+   Changes made: the original was trimmed, split into four separate meows,
+   high-pass filtered (150 Hz), faded and normalized. Attribution is required.
+
+3. "Cat_Meow" by Countrygirls13
+   https://freesound.org/s/763906/
+   Licence: CC0 1.0 (public domain) https://creativecommons.org/publicdomain/zero/1.0/
+   Used as: meow_b (trimmed, faded, normalized)
+
+4. "New Cat Meow 1" by steffcaffrey
+   https://freesound.org/s/479272/
+   Licence: CC0 1.0 (public domain) https://creativecommons.org/publicdomain/zero/1.0/
+   Used as: meow_c (trimmed, faded, normalized)
+
+5. "cat meow short" by skymary
+   https://freesound.org/s/412017/
+   Licence: CC0 1.0 (public domain) https://creativecommons.org/publicdomain/zero/1.0/
+   Used as: meow_d (trimmed, faded, normalized)
+
+Thank you to these authors.

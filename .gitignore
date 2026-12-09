@@ -1,0 +1,32 @@
+# dependencies and build output
+node_modules/
+dist/
+.check/
+
+# screenshots, renders and generated art previews (may show the owner's screen)
+tools/shots/
+tools/**/*.png
+tools/**/*.gif
+tools/**/*.csv
+tools/__pycache__/
+__pycache__/
+*.pyc
+
+# raw sound sources (licences are listed in CREDITS.txt; the processed clips are in assets/sounds/)
+sounds-raw/
+
+# local tooling, logs, secrets, scratch
+.claude/
+*.log
+.env
+.env.*
+*.tmp
+*.bak
+scratch/
+tmp/
+.check/
+
+# OS junk
+Thumbs.db
+desktop.ini
+.DS_Store

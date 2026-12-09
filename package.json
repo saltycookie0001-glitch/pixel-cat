@@ -1,0 +1,71 @@
+{
+  "name": "pixel-cat",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun server.ts",
+    "desktop": "electron desktop/main.cjs",
+    "check": "bun build src/main.js --target=browser --outdir=.check && bun build server.ts --target=bun --outdir=.check && bun build desktop/main.cjs desktop/preload.cjs --target=node --external electron --outdir=.check && rm -rf .check",
+    "dist": "electron-builder --win portable nsis --x64",
+    "predist": "bun -e \"require('fs').copyFileSync('build/icon-src/tray_32.png','desktop/tray.png')\""
+  },
+  "trustedDependencies": [
+    "electron"
+  ],
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "main": "desktop/main.cjs",
+  "description": "Pixel Cat: a pixel cat that lives on your Windows taskbar",
+  "author": "Pixel Cat",
+  "build": {
+    "appId": "com.pixelcat.desktop",
+    "productName": "Pixel Cat",
+    "copyright": "Pixel Cat",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "desktop/**",
+      "src/**",
+      "index.html",
+      "assets/sprites/**",
+      "assets/sounds/**",
+      "CREDITS.txt",
+      "package.json",
+      "!**/*.{py,gif,csv,md,map,ts}"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Pixel Cat",
+      "artifactName": "Pixel-Cat-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Pixel-Cat-${version}-portable.${ext}"
+    }
+  }
+}

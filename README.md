@@ -1,0 +1,53 @@
+# Pixel Cat
+
+A pixel-art cat that lives on your Windows taskbar. It walks, naps, grooms, chases yarn and your cursor, and meows. It also runs as a web page.
+
+![Pixel Cat walking and sitting](docs/preview.gif)
+
+## Download
+
+Get the latest build from the [Releases page](https://github.com/saltycookie0001-glitch/pixel-cat/releases/latest):
+
+- **Portable exe** (`Pixel-Cat-<version>-portable.exe`): one file, no install. Double-click to run.
+- **Installer** (`Pixel-Cat-Setup-<version>.exe`): one-click, per-user install with desktop and Start menu shortcuts.
+
+Requires Windows 10 or 11, 64-bit.
+
+The app is not code-signed. Windows SmartScreen may show "Windows protected your PC". Click **More info**, then **Run anyway**.
+
+## Features and controls
+
+- The cat has needs (energy, hunger, mood) and a personality that is rolled once and saved. It picks what to do from those, the time of day and what it did recently.
+- Pet it by stroking or hovering over it. Too much petting annoys it.
+- Click or tap it for a meow. Click fast and it gets scared. Waking a sleeper makes it grumpy.
+- Drag and throw the yarn ball. The cat stalks, pounces and bats it. Key `Y` resets the yarn.
+- Laser: button or `L`. The cat chases the red dot.
+- Feed: button or `F`. A bowl appears and the cat walks over to eat.
+- Sound: button or `M`.
+- Desktop tray menu: Feed, Toggle laser, Reset yarn, Sound, Show stats, Start with Windows, About / Credits, Quit. To quit, right-click the tray icon (near the clock, maybe under the ^ arrow) and choose **Quit**.
+
+Mood, energy and fullness drift over time and are saved locally.
+
+## Build from source
+
+Needs [Bun](https://bun.sh).
+
+```
+bun install
+bun run dev        # web version at http://localhost:5173
+bun run desktop    # desktop pet (Electron)
+bun run check      # syntax and import check (exit 0 = OK)
+bun run dist       # builds the portable exe and the installer into dist/
+```
+
+Code is in `index.html`, `server.ts`, `src/` and `desktop/`. Sprites live in `assets/sprites/` (animation frames in `assets/sprites/anim/`). `tools/` holds the Python scripts that produced the sprites and the icon from `art/source-sheet.jpeg`.
+
+## Credits
+
+The cat meows are real recordings from freesound.org: four are CC0 and one is CC BY 4.0 (by theshaggyfreak). They were trimmed, split, faded and normalized. Full titles, authors, links and licences are in [CREDITS.txt](CREDITS.txt). The tray menu has an "About / Credits" item.
+
+## License
+
+The code and the pixel art are under the [MIT License](LICENSE). The sounds in `assets/sounds/` keep their own licences as listed in [CREDITS.txt](CREDITS.txt).
+
+The original cat pose sheet (`art/source-sheet.jpeg`) was generated with Google Gemini and then cut out, cleaned and animated by hand-written scripts in `tools/`.

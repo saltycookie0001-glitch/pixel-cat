@@ -1,0 +1,58 @@
+{
+ "sit": {
+  "w": 155,
+  "h": 220,
+  "anchorX": 111,
+  "anchorY": 219
+ },
+ "walk": {
+  "w": 251,
+  "h": 228,
+  "anchorX": 152,
+  "anchorY": 227
+ },
+ "sleep": {
+  "w": 213,
+  "h": 125,
+  "anchorX": 150,
+  "anchorY": 124
+ },
+ "stretch": {
+  "w": 231,
+  "h": 251,
+  "anchorX": 57,
+  "anchorY": 250
+ },
+ "groom": {
+  "w": 182,
+  "h": 208,
+  "anchorX": 133,
+  "anchorY": 207
+ },
+ "pounce": {
+  "w": 268,
+  "h": 197,
+  "anchorX": 38,
+  "anchorY": 196
+ },
+ "scared": {
+  "w": 237,
+  "h": 254,
+  "anchorX": 94,
+  "anchorY": 253
+ },
+ "play": {
+  "w": 197,
+  "h": 237,
+  "anchorX": 107,
+  "anchorY": 236
+ },
+ "blink": [
+  "sit",
+  "walk",
+  "pounce",
+  "scared",
+  "play"
+ ],
+ "walkFrames": 8
+}

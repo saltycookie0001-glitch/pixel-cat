@@ -1,0 +1,259 @@
+// Cat state machine core. States: sit walk(goal) groom stretch sleep pounce scared eat pet grumpy annoyed
+// + ball states (ballplay.js: look stalk crouch bat). Decisions live in brain.js.
+import { clamp, rand, chance, sgn, approach } from './util.js';
+import { reactToPet } from './reactions.js';
+import { decide, hungerSignal, reactCursor } from './brain.js';
+import { animDur } from './anim.js';
+import { BALL_ENTER, BALL_UPDATE, ballNotice, strike } from './ballplay.js';
+
+export const GRAV = 520;
+const STRIDE = 0.7; // fraction of sprite width covered per walk cycle
+const TURN_PAUSE = 0.15; // turning: stop, pause, flip instantly
+const POSE = { sit: 'sit', walk: 'walk', groom: 'groom', stretch: 'stretch', sleep: 'sleep', pounce: 'pounce', scared: 'scared',
+  eat: 'sit', pet: 'sit', grumpy: 'sit', annoyed: 'sit', look: 'sit', stalk: 'walk', crouch: 'sit', bat: 'play' }; // crouch/windup use the low sit pose (the pounce sprite is a mid-air leap)
+const BUSY = new Set(['pounce', 'bat', 'crouch', 'pet', 'eat', 'scared', 'grumpy', 'annoyed']);
+const ENTER = { ...BALL_ENTER }, UPDATE = { ...BALL_UPDATE };
+export const margin = (g) => clamp(g.W * 0.07, 14, 24);
+
+export function setState(g, name, o = {}) {
+  const c = g.cat;
+  if (g.debug) console.debug('[cat] t=' + g.time.toFixed(0) + ' ' + c.state + '->' + name + (o.goal ? '(' + o.goal.kind + ')' : '') + ' E' + c.stats.energy.toFixed(0) + ' H' + c.stats.hunger.toFixed(0) + ' M' + c.stats.mood.toFixed(0) + ' x' + c.x.toFixed(0));
+  if (c.state === 'sleep' && name !== 'sleep') c.purring = false;
+  c.state = name; c.t = 0; c.pose = POSE[name]; c.goal = o.goal || null; c.ox = 0; c.bobY = 0; c.turnWait = 0;
+  c.synth = {}; c.hold = null; c.ev = []; c.evNext = [];
+  ENTER[name]?.(g, c, o);
+}
+
+export const isActive = (c) => ['pounce', 'bat', 'crouch', 'stalk'].includes(c.state) ||
+  (c.state === 'walk' && c.goal && (c.goal.kind === 'laser' || c.goal.busy));
+
+export function driftStats(s, active, sleeping, dt) {
+  s.hunger = clamp(s.hunger - (sleeping ? 0.1 : 0.26) * dt, 0, 100);
+  s.energy = clamp(s.energy + (sleeping ? 2.2 : -0.2 - (active ? 0.5 : 0)) * dt, 0, 100);
+  const target = 55 + (s.hunger > 60 ? 10 : 0) + (s.energy > 60 ? 8 : 0) - (s.hunger < 25 ? 35 : 0) - (s.energy < 15 ? 20 : 0);
+  s.mood = clamp(s.mood + (target - s.mood) * Math.min(1, 0.025 * dt), 0, 100);
+}
+
+export function updateCat(g, dt) {
+  const c = g.cat;
+  c.t += dt; c.time += dt;
+  for (const k in c.cd) c.cd[k] = Math.max(0, c.cd[k] - dt);
+  if (c.state !== 'pet') c.petM = Math.max(0, c.petM - 0.5 * dt);
+  c.nextFrame(); c.pollSynth(); c.animTick(dt);
+  reactToPet(g, dt);
+  UPDATE[c.state](g, c, dt);
+  c.idle = BUSY.has(c.state) || isActive(c) ? 0 : c.idle + dt;
+  c.purring = c.state === 'pet' || (c.state === 'sleep' && g.petting);
+  if (c.z > 0 || c.vz > 0) { // vertical motion + landing
+    c.vz -= GRAV * dt; c.z += c.vz * dt;
+    if (c.z <= 0) land(g, c, -c.vz);
+  }
+  if (!Number.isFinite(c.x) || !Number.isFinite(c.vx)) { c.x = g.W / 2; c.vx = 0; } // guard
+  c.x = clamp(c.x + c.vx * dt, margin(g), g.W - margin(g));
+  separateBall(g, c, dt);
+  c.springs(dt);
+}
+
+function land(g, c, v) {
+  c.z = 0; c.vz = 0; c.landed = true; c.emit('land');
+  const k = clamp(v / 260, 0.1, 0.5);
+  c.squash(1 + k * 0.9, 1 - k * 0.9);
+  g.fx.dust(c.x - 7, g.gy, 2); g.fx.dust(c.x + 7, g.gy, 2);
+  if (v > 120) g.audio.thud(v * 0.6);
+}
+
+// The cat's body never overlaps a ball on the ground: a ball under it is shoved out sideways (it rolls away).
+function separateBall(g, c, dt) {
+  const b = g.ball, min = g.sprites.sit.w * c.ku * 0.3, d = b.x - c.x;
+  if (b.drag || c.z > 6 || Math.abs(d) >= min || b.y < g.gy + g.groundOff - b.r - 8) return;
+  b.vx += (sgn(d) || -c.face) * ((min - Math.abs(d)) * 12 + 40) * dt;
+}
+
+const watch = (g, c) => {
+  const b = g.ball, tgt = g.laser.on && g.laser.vis ? g.laser.x : b.drag || b.speed > 30 ? b.x : null;
+  if (tgt !== null && Math.abs(tgt - c.x) > 14) c.face = sgn(tgt - c.x);
+};
+
+// Interrupts: returns true when it switched state.
+export function notice(g, c) {
+  const s = c.stats;
+  if (c.t < 0.35 || s.energy < 8) return false;
+  if (g.laser.on && g.laser.vis && c.cd.laser <= 0) { setState(g, 'walk', { goal: { kind: 'laser' } }); c.chaseT = 0; return true; }
+  if (ballNotice(g, c)) return true;
+  if (g.bowl && g.bowl.food > 0 && s.hunger < 92) { setState(g, 'walk', { goal: { kind: 'bowl' } }); return true; }
+  return false;
+}
+
+export function wander(g, c) {
+  const m = margin(g);
+  let d = rand(40, g.W * 0.45) * (chance(0.5) ? 1 : -1);
+  if (c.x + d < m || c.x + d > g.W - m) d = -d;
+  setState(g, 'walk', { goal: { kind: 'point', x: clamp(c.x + d, m, g.W - m) } });
+}
+
+export function goSleep(g, c) {
+  if (chance(0.5) && Math.abs(g.scene.spotX - c.x) > 20) setState(g, 'walk', { goal: { kind: 'point', x: g.scene.spotX, then: 'sleep' } });
+  else setState(g, 'sleep');
+}
+
+ENTER.sit = (g, c) => { c.vx = 0; c.dur = rand(2, 5); };
+ENTER.groom = (g, c) => { c.vx = 0; c.dur = rand(3, 5.5); c.stats.mood = Math.min(100, c.stats.mood + 2); };
+ENTER.stretch = (g, c) => { c.vx = 0; c.dur = (animDur(g.sprites, 'stretch') || 2.1) + 0.3; g.audio.blip(330, 0.3, 0.1); };
+ENTER.sleep = (g, c) => { c.vx = 0; c.zT = 0.5; c.sleepMin = rand(45, 60); c.plays = 0; };
+ENTER.eat = (g, c) => { c.vx = 0; c.dur = 4.2; c.munchT = 0; };
+ENTER.grumpy = (g, c) => {
+  c.vx = 0; c.cd.sleep = 60; c.dur = 2.2; c.stats.mood = Math.max(0, c.stats.mood - 8);
+  g.audio.meow({ kind: 'angry' });
+  g.fx.emit('anger', c.x + 8, c.box(g.sprites, g.gy).t + 2, { life: 1.8 });
+};
+ENTER.annoyed = (g, c) => { // no facing change: petting must never turn the cat
+  c.vx = 0; c.dur = 1.1; c.cd.pet = 10; c.stats.mood = Math.max(0, c.stats.mood - 6);
+  g.audio.meow({ kind: 'angry' });
+  g.fx.emit('anger', c.x, c.box(g.sprites, g.gy).t, { life: 1.4 });
+};
+ENTER.scared = (g, c) => {
+  c.dur = 1.5; c.vz = 150; c.vx = -sgn((g.pointer?.x ?? c.x - 1) - c.x || 1) * 50; c.cd.scared = 4;
+  c.squash(0.8, 1.3); g.audio.hiss(); c.stats.mood = Math.max(0, c.stats.mood - 4);
+};
+ENTER.pounce = (g, c, o) => {
+  c.tx = o.tx; c.kind = o.kind || 'laser'; c.phase2 = 'wind'; c.vx = 0; c.landed = false;
+  c.face = sgn(o.tx - c.x) || c.face;
+  c.pose = g.sprites.pounce?.anim?.events.leap !== undefined ? 'pounce' : 'sit'; // animated pounce includes its own crouch
+  const pa = g.sprites.pounce?.anim, wind = Math.max(0.001, o.wind ?? 0.38);
+  if (pa && pa.events.leap !== undefined) { c.hold = [1, 2]; c.synth.coil = wind; } // frames 0-2 = crouch + wiggle loop; then 'coil' -> animation plays on to its own leap event
+  else c.expect('leap', wind); // static fallback
+};
+ENTER.walk = (g, c) => { c.pose = Math.abs(c.vx) > 6 ? 'walk' : 'sit'; }; // never start on a standing walk pose
+ENTER.pet = (g, c) => { c.vx = 0; c.petGap = 0; c.heartT = 0; };
+
+UPDATE.sit = (g, c, dt) => {
+  c.vx = 0; watch(g, c);
+  if (notice(g, c)) return;
+  hungerSignal(g, c);
+  if (c.t > 0.8) reactCursor(g, c, dt);
+  if (c.t > c.dur) decide(g, c);
+};
+UPDATE.groom = (g, c) => { c.vx = 0; if (notice(g, c)) return; if (c.t > c.dur) decide(g, c); };
+UPDATE.stretch = (g, c) => {
+  c.vx = 0;
+  if (c.t > c.dur) { if (c.greet) { c.greet = false; g.audio.meow({ kind: 'soft' }); } setState(g, 'sit'); } // greeting after waking up
+};
+UPDATE.sleep = (g, c, dt) => {
+  c.vx = 0; c.zT -= dt;
+  if (c.zT <= 0) { c.zT = 1.4; const b = c.box(g.sprites, g.gy); g.fx.emit('z', c.x + c.face * 12, b.t + 4, { life: 2.4 }); }
+  const s = c.stats;
+  // Sleep at least ~45-60 s and until mostly rested (energy >= 85); food wakes it; hard cap 150 s. Then a long no-sleep cooldown.
+  if ((g.bowl && s.hunger < 70 && c.t > 2) || (c.t > c.sleepMin && s.energy >= 85) || c.t > 150) { c.cd.sleep = rand(60, 100); setState(g, 'stretch'); c.greet = true; }
+};
+UPDATE.eat = (g, c, dt) => {
+  c.vx = 0;
+  if (!g.bowl) return setState(g, 'sit');
+  c.munchT -= dt;
+  if (c.munchT <= 0) { c.munchT = 0.3; g.audio.munch(); c.squash(1.03, 0.94); }
+  c.stats.hunger = Math.min(100, c.stats.hunger + 11 * dt);
+  g.bowl.food = Math.max(0, 1 - c.t / c.dur);
+  if (c.t > c.dur) { g.bowl = null; c.lastMeal = g.time; c.stats.mood = Math.min(100, c.stats.mood + 6); setState(g, chance(0.6) ? 'groom' : 'sit'); }
+};
+UPDATE.pet = (g, c, dt) => { // never touches facing
+  c.vx = 0; c.petM += dt;
+  if (g.petting) {
+    c.petGap = 0; c.heartT -= dt;
+    c.stats.mood = Math.min(100, c.stats.mood + 7 * dt);
+    if (c.heartT <= 0) { c.heartT = 0.35; g.fx.emit('heart', c.x + rand(-8, 8), c.box(g.sprites, g.gy).t + 4); }
+  } else if ((c.petGap += dt) > 0.7) setState(g, 'sit');
+  if (c.petM > 8) { c.petM = 0; setState(g, 'annoyed'); }
+};
+UPDATE.grumpy = (g, c) => {
+  c.vx = 0; c.ox = Math.sin(c.t * 40) * 0.4;
+  if (c.t > c.dur) { c.stats.energy = Math.max(c.stats.energy, 30); setState(g, 'sit'); }
+};
+UPDATE.annoyed = (g, c) => {
+  c.vx = 0;
+  if (c.t > c.dur) {
+    const m = margin(g);
+    let x = c.x + c.face * 100;
+    if (x < m + 30 || x > g.W - m - 30) x = c.x - c.face * 100;
+    setState(g, 'walk', { goal: { kind: 'point', x: clamp(x, m, g.W - m), speed: 70, busy: true } });
+  }
+};
+UPDATE.scared = (g, c, dt) => {
+  if (c.z === 0) c.vx = approach(c.vx, 0, 120 * dt);
+  if (c.t > 0.4) c.ox = Math.sin(c.t * 50) * 0.5;
+  if (c.t > c.dur) { c.ox = 0; setState(g, 'sit'); }
+};
+
+UPDATE.pounce = (g, c, dt) => {
+  if (c.phase2 === 'wind') {
+    c.vx = 0;
+    if (c.took('coil')) { c.hold = null; c.animT = 3 / g.sprites.pounce.anim.fps; c.pose = 'pounce'; }
+    if (c.pose === 'sit') { c.ox = Math.sin(c.t * 70) * 0.7; c.sx = 1.08; c.sy = 0.86; } // static fallback: low crouch, butt wiggle
+    if (c.took('leap')) {
+      c.ox = 0; c.phase2 = 'air'; c.landed = false; c.pose = 'pounce';
+      const ev = g.sprites.pounce?.anim?.events, fps = g.sprites.pounce?.anim?.fps;
+      const T = ev && ev.land !== undefined && ev.leap !== undefined ? clamp((ev.land - ev.leap) / fps, 0.25, 0.8) : 0.5; // flight time follows the animation
+      c.vz = (GRAV * T) / 2; c.vx = clamp(c.tx - c.x, -90, 90) / T;
+      c.squash(0.85, 1.2); g.audio.chirp();
+    }
+  } else if (c.phase2 === 'air') {
+    if (c.took('land') && c.landed) { // contact: physical touchdown (the animation's own land event may arrive a frame early)
+      c.phase2 = 'rec'; c.t = 0; c.vx = 0;
+      if (c.kind === 'ball') { c.hit = strike(g, c, 'pounce'); if (c.hit) c.pose = 'play'; }
+      else if (g.laser.on) {
+        g.fx.emit('star', g.laser.x - 1, g.laser.y - 1, { life: 0.4 }); g.laser.hit = 0.4;
+        c.stats.mood = Math.min(100, c.stats.mood + 2.5); c.stats.energy = Math.max(0, c.stats.energy - 2);
+        c.pounces++; if (c.pounces % 5 === 0) c.cd.laser = 4;
+      }
+    }
+  } else if (c.t > 0.45) { c.cd.act = 0.2; if (c.kind === 'ball' && c.plays >= c.playLimit) { c.plays = 0; c.cd.ball = rand(45, 90); } decide(g, c); }
+};
+
+// Shared walking: eases speed, pauses ~0.15 s then flips instantly when reversing, drives walk-cycle frames by distance.
+// Returns true once within `stop` of tx.
+export function moveToward(g, c, dt, tx, speed, stop) {
+  tx = clamp(tx, margin(g), g.W - margin(g)); // targets outside the walkable range could never be reached
+  const dx = tx - c.x, dir = sgn(dx), arrived = Math.abs(dx) <= stop;
+  let want = arrived ? 0 : dir * speed;
+  if (dir && !arrived && dir !== c.face) { // turn: stop, pause, instant flip
+    want = 0; c.turnWait += dt;
+    if (c.turnWait >= TURN_PAUSE && Math.abs(c.vx) < 20) { c.face = dir; c.turnWait = 0; }
+  } else c.turnWait = 0;
+  c.vx = approach(c.vx, want, 260 * dt);
+  const prev = Math.floor(c.phase);
+  c.phase += Math.abs(c.vx) * dt * 0.09;
+  const fast = Math.abs(c.vx) > 60, wk = g.sprites.walk;
+  const run = g.sprites.run?.anim ? g.sprites.run : null;
+  if (c.pose === 'walk' || c.pose === 'run') c.stride += (Math.abs(c.vx) * dt) / ((c.pose === 'run' ? run.w : wk.w) * c.ku * STRIDE); // distance-driven: feet do not slide
+  c.bobY = -Math.abs(Math.sin(c.phase * Math.PI)) * (fast ? 2.4 : 1.4) * (wk.frames || run ? 0.25 : 1);
+  if (fast && Math.floor(c.phase) !== prev) g.fx.dust(c.x - c.face * 8, g.gy, 1);
+  const sp = Math.abs(c.vx); // hysteresis: no walk/sit/run flicker. Run frames are used for fast chases and zoomies.
+  c.pose = run && sp > (c.pose === 'run' ? 70 : 90) ? 'run' : sp > (c.pose === 'walk' || c.pose === 'run' ? 2.5 : 6) ? 'walk' : 'sit';
+  return arrived && Math.abs(c.vx) < 5;
+}
+
+UPDATE.walk = (g, c, dt) => {
+  const goal = c.goal || { kind: 'point', x: c.x }, s = c.stats;
+  const mood = 0.75 + s.mood / 400;
+  if (c.t > 20 && (goal.kind === 'point' || goal.kind === 'bowl')) return setState(g, 'sit'); // never walk forever
+  let tx = c.x, speed = 34 * mood, stop = 3;
+  if (goal.kind === 'point') {
+    tx = goal.x; speed = (goal.speed || 34) * mood; stop = goal.stop ?? 3;
+    if (!goal.then && !goal.busy && notice(g, c)) return;
+    hungerSignal(g, c);
+  } else if (goal.kind === 'bowl') {
+    if (!g.bowl || g.bowl.food <= 0) return setState(g, 'sit');
+    tx = g.bowl.x - (sgn(g.bowl.x - c.x) || 1) * 14; speed = 55; stop = 2;
+  } else if (goal.kind === 'laser') {
+    if (!g.laser.on || !g.laser.vis || s.energy < 6) return setState(g, 'sit');
+    c.chaseT += dt; tx = g.laser.x;
+    const d = Math.abs(tx - c.x);
+    speed = d > 60 ? 95 : d > 20 ? 62 : 40; stop = 8;
+    if (c.chaseT > 30) { c.cd.laser = 6; return setState(g, 'sit'); }
+    if (d < 22 && c.cd.act <= 0 && c.t > 0.2) return setState(g, 'pounce', { tx, kind: 'laser' });
+  }
+  if (moveToward(g, c, dt, tx, speed, stop)) {
+    goal.cb?.();
+    if (goal.queue?.length) setState(g, 'walk', { goal: { ...goal, x: goal.queue.shift() } });
+    else if (goal.kind === 'point') setState(g, goal.then || 'sit');
+    else if (goal.kind === 'bowl') { c.face = sgn(g.bowl.x - c.x) || c.face; setState(g, 'eat'); }
+  }
+};

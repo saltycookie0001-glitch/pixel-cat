@@ -2,7 +2,8 @@
 import { clamp, rand, chance } from './util.js';
 import { setState, wander, goSleep, margin, notice } from './behaviors.js';
 import { startBall } from './ballplay.js';
-import { climb, rummage, canStand } from './roam.js';
+import { climb, rummage, rummageSpot } from './roam.js';
+import { canStand, surfacesOf, project } from './legs.js';
 import { homeOk, roofOk, goHome, goRoof, goBowl, goPost, goBowlWait } from './house.js';
 import { rideOk, goRide } from './ride.js';
 import { hourNow, sleepNudge, zoomNudge, HUNGRY } from './rhythm.js';
@@ -28,12 +29,12 @@ function zoomies(g, c) { // short run burst back and forth across the strip
   let x = c.x;
   for (let i = 0; i < 3; i++) { x = x < g.W / 2 ? rand(g.W * 0.65, g.W - m) : rand(m, g.W * 0.35); q.push(clamp(x, m, g.W - m)); }
   c.cd.zoom = rand(300, 600);
-  setState(g, 'walk', { goal: { kind: 'point', x: q.shift(), speed: 165, queue: q, busy: true } });
+  setState(g, 'walk', { goal: { kind: 'point', x: q.shift(), sid: g.desktop ? 'floor' : undefined, speed: 165, queue: q, busy: true } });
 }
 
 function approachCursor(g, c, speed, stop, cb) {
-  const p = g.pointer, m = margin(g);
-  setState(g, 'walk', { goal: { kind: 'point', x: clamp(p.x, m, g.W - m), y: g.desktop ? p.y : undefined, speed, stop, cb } });
+  const p = g.pointer, m = margin(g), sid = g.desktop ? project(surfacesOf(g), p.x, p.y).id : undefined; // the surface below the pointer
+  setState(g, 'walk', { goal: { kind: 'point', x: clamp(p.x, m, g.W - m), sid, speed, stop, cb } });
 }
 
 const seek = (g, c) => {
@@ -67,7 +68,7 @@ const ACTIONS = {
   }, seek],
   // Desktop only: hop onto an icon and sit or nap there; rummage through the Recycle Bin.
   climb: [(g, c, T) => (!g.desktop || c.cd.climb > 0 || c.perch || c.stats.energy < 25 || !g.icons.some((i) => canStand(g, i)) ? 0 : 14 + T.curious * 25 + T.playful * 10), climb],
-  rummage: [(g, c, T) => (!g.desktop || c.cd.bin > 0 || c.perch || c.stats.energy < 20 || !g.icons.some((i) => i.bin) ? 0 : 10 + T.curious * 30 + (c.stats.hunger < 50 ? 15 : 0)), rummage],
+  rummage: [(g, c, T) => (!g.desktop || c.cd.bin > 0 || c.perch || c.stats.energy < 20 || !rummageSpot(g) ? 0 : 10 + T.curious * 30 + (c.stats.hunger < 50 ? 15 : 0)), rummage],
   // Desktop only, with the house: sleep inside, sit on the roof, eat from the bowl, scratch the post.
   home: [(g, c, T, h) => (!homeOk(g) || c.cd.home > 0 || c.perch ? 0 : 6 + Math.max(0, 70 - c.stats.energy) * 0.6 + T.lazy * 10 + (night(h) ? 12 : 0)), goHome],
   roof: [(g, c, T) => (!roofOk(g) || c.cd.house > 0 || c.perch || c.stats.energy < 25 ? 0 : 8 + T.curious * 20 + T.playful * 10), goRoof],

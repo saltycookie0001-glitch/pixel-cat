@@ -1,7 +1,9 @@
 // Run: bun test tools/pure.test.js  (pure helpers: daily rhythm and real-time appetite; time is injected)
 import { test, expect } from 'bun:test';
 import { load } from '../src/storage.js';
-import { hourNow, sleepNudge, zoomNudge, catchUp, tickAppetite, MAX_AWAY_S, RISE_PER_S } from '../src/rhythm.js';
+import { hourNow, sleepNudge, zoomNudge, catchUp, tickAppetite, windowGlow, MAX_AWAY_S, RISE_PER_S } from '../src/rhythm.js';
+import { BASE, scaleGeo, houseGeo } from '../src/housegeo.js';
+import { buildSurfaces, project, link, plans, route } from '../src/surfaces.js';
 
 test('rhythm: night and early-afternoon sleep, morning and evening zoomies', () => {
   for (const h of [23, 0, 3, 5.9]) expect(sleepNudge(h)).toBeGreaterThan(sleepNudge(12));
@@ -34,4 +36,110 @@ test('appetite catch-up: normal, long absence, clock jumps', () => {
   expect(catchUp(10, now + 5 * 3600e3, now)).toBe(10); // clock moved back: nothing
   expect(catchUp(10, NaN, now)).toBe(10);
   expect(catchUp(95, now - 3600e3, now)).toBe(100);
+});
+test('house geometry: one scale factor scales every coordinate', () => {
+  const G = scaleGeo(BASE, 1.6);
+  expect(G.door).toBeCloseTo(43 * 1.6, 6); expect(G.post[1]).toBeCloseTo(70 * 1.6, 6); expect(G.doorBox[3]).toBeCloseTo(80 * 1.6, 6);
+  expect(scaleGeo(BASE, 1).wall).toEqual(BASE.wall);
+  const H = houseGeo(139, { k: 1.6, door: [44, 85, 95, 137], floor: 134, window: [54, 34, 83, 67] });
+  expect(H.k).toBe(1.6); expect(H.door).toBe(70); expect(H.floor).toBe(134); expect(H.window).toEqual([68.5, 48.5]);
+  const F = houseGeo(87 * 2, null); // no json: k from the sprite width
+  expect(F.k).toBe(2); expect(F.door).toBeCloseTo(86, 6);
+});
+test('window glow: off by day, on at night, ramps at dusk and dawn', () => {
+  expect(windowGlow(12)).toBe(0); expect(windowGlow(23)).toBe(1); expect(windowGlow(3)).toBe(1);
+  expect(windowGlow(19)).toBeCloseTo(0.5, 6); expect(windowGlow(6.25)).toBeCloseTo(0.5, 6); expect(windowGlow(7)).toBe(0);
+});
+
+// ---- surfaces: the cat walks along one surface and changes it only by a leg (hop / drop / climb) ----
+const ic = (id, x, t) => ({ id, l: x, r: x + 24, t, b: t + 24, cx: x + 12 });
+const OPT = { W: 400, m: 20, hw: 14, climb: true, hopUp: 56 };
+const world = (extra = {}) => buildSurfaces({ W: 400, gy: 500, m: 20, minY: 40, icons: [ic('a', 10, 300), ic('b', 10, 256), ic('c', 200, 470), ic('z', 200, 100)], ...extra });
+const by = (S, id) => S.find((s) => s.id === id);
+
+test('surfaces: a target projects to the nearest surface below it (floor as fallback)', () => {
+  const S = world();
+  expect(project(S, 22, 280).id).toBe('a'); // above icon a: its top is the nearest surface below
+  expect(project(S, 22, 250).id).toBe('b');
+  expect(project(S, 300, 100).id).toBe('floor');
+  expect(project(S, 22, 600).id).toBe('floor'); // below the floor: still the floor
+  expect(project(S, 22, 300, { strict: true, tol: 0 }).id).toBe('floor'); // strictly below a's own top
+});
+test('surfaces: legs - low box climbs its side, no climb art hops, lower surface drops', () => {
+  const S = world(), fl = S[0];
+  const k = link(fl, by(S, 'c'), 150, OPT); // 30 units up, wall beside it
+  expect(k.kind).toBe('climb'); expect(k.side).toBe(1); expect(k.xa).toBeCloseTo(200 + 0.5 - 14, 6); // left of the icon, hands to the right
+  const h = link(fl, by(S, 'c'), 150, { ...OPT, climb: false });
+  expect(h.kind).toBe('hop'); expect(h.xa).toBeGreaterThanOrEqual(204);
+  const d = link(by(S, 'a'), fl, 22, OPT);
+  expect(d.kind).toBe('drop'); expect(d.xb).toBeCloseTo(d.xa, 6);
+  expect(link(fl, by(S, 'z'), 150, OPT)).toBeNull(); // 400 up in the open: nothing to climb beside
+});
+test('surfaces: path planning - screen-edge climb to a high icon, then a hop up the ladder', () => {
+  const S = world(), P = plans(S, S[0], 150, OPT);
+  const r = route(S, S[0], 150, 'a', OPT);
+  expect(r.leg.kind).toBe('climb'); expect(r.leg.xa).toBe(20); expect(r.leg.side).toBe(-1); // the left screen edge
+  expect(P.has('b')).toBe(true);
+  expect(plans(S, by(S, 'a'), 22, OPT).get('b').leg.kind).toBe('hop'); // 44 up in the same column
+  expect(route(S, S[0], 150, 'z', OPT)).toBeNull(); // unreachable
+  expect(route(S, by(S, 'a'), 22, 'floor', OPT).leg.kind).toBe('drop');
+});
+test('surfaces: the roof is reached over the eave (wall climb, then a hop up the slope)', () => {
+  const G = { ...scaleGeo(BASE, 1.6), k: 1.6 }, H = { x0: 250, y0: 380, by: 500, w: 139, h: 120, geo: G };
+  const S = world({ house: H }), r = route(S, S[0], 150, 'house-roof', OPT);
+  expect(r.leg.kind).toBe('climb'); expect(r.leg.to.id).toMatch(/^eave/);
+  expect(plans(S, by(S, r.leg.to.id), r.leg.xb, OPT).get('house-roof').leg.kind).toBe('hop');
+  expect(by(buildSurfaces({ W: 400, gy: 500, m: 20, minY: 440, house: H }), 'house-roof')).toBeUndefined(); // roof off screen: no roof surface
+  expect(by(world({ house: { ...H, by: 480 } }), 'home').y).toBe(480); // raised house: its door ground is a surface
+});
+
+import { GAITS, LEGS, leg, legs, reach, bodyBob, kindFor, swing, legAngle, footY } from '../src/rigait.js';
+test('rig gaits: a planted foot moves back by exactly the distance the body moves (no slide)', () => {
+  const W = 204;
+  for (const [k, G] of Object.entries(GAITS)) for (const lag of G.lag) {
+    const p1 = lag + 0.02, p2 = lag + G.beta - 0.02, d = (p2 - p1) * G.S * W; // body travel between the two cycle phases, rig px
+    const dx = (leg(G, p2 - lag).u - leg(G, p1 - lag).u) * reach(G, W); // foot offset change relative to the body
+    expect(dx).toBeCloseTo(-d, 6);
+    expect(leg(G, 0.5 * G.beta).lift).toBe(0);
+  }
+});
+test('rig gaits: swing is continuous, lifts the paw and returns to the stance start', () => {
+  for (const G of Object.values(GAITS)) {
+    expect(leg(G, G.beta - 1e-9).u).toBeCloseTo(-1, 5); expect(leg(G, G.beta + 1e-9).u).toBeCloseTo(-1, 5);
+    expect(leg(G, 1 - 1e-9).u).toBeCloseTo(1, 5); expect(leg(G, 1e-9).u).toBeCloseTo(1, 5);
+    expect(leg(G, G.beta + (1 - G.beta) / 2).lift).toBeCloseTo(1, 5);
+    for (let p = 0; p < 1; p += 0.01) expect(Math.abs(leg(G, p).u)).toBeLessThan(1.25);
+  }
+});
+test('rig gaits: walk is a lateral sequence, trot has diagonal pairs, run bounds in pairs', () => {
+  const t = (G, i) => G.lag[i], W = GAITS.walk, T = GAITS.trot, R = GAITS.run; // [hlN, flN, hlF, flF]
+  expect([0, 1, 2, 3].map((i) => (t(W, i) * 4) % 4)).toEqual([0, 1, 2, 3]); // hind L, fore L, hind R, fore R, a quarter cycle apart
+  expect(t(T, 0)).toBe(t(T, 3)); expect(t(T, 1)).toBe(t(T, 2)); expect(t(T, 0)).not.toBe(t(T, 1));
+  expect(t(R, 0)).toBe(t(R, 2)); expect(t(R, 1)).toBe(t(R, 3)); expect(R.beta).toBeLessThan(T.beta);
+  expect(legs(W, 0.1).length).toBe(LEGS.length);
+  expect(bodyBob(W, 0.3)).toBeCloseTo(bodyBob(W, 0.8), 9); // two bobs per walk cycle
+});
+test('rig: leg angle puts the paw at the wanted offset; gait picks by speed with hysteresis; swing eases in', () => {
+  for (const [vx, vy] of [[3, 72], [-15, 77.5], [0, 90]]) for (const d of [-40, -10, 0, 25, 45]) {
+    const a = legAngle(vx, vy, d), t = (a * Math.PI) / 180;
+    expect(vx * Math.cos(t) - vy * Math.sin(t)).toBeCloseTo(d, 6);
+  }
+  expect(legAngle(3, 72, 3)).toBeCloseTo(0, 6); expect(footY(3, 72, 0)).toBe(72);
+  expect(kindFor(30, 'walk')).toBe('walk'); expect(kindFor(70, 'walk')).toBe('trot'); expect(kindFor(56, 'trot')).toBe('trot'); expect(kindFor(56, 'walk')).toBe('walk');
+  expect(kindFor(100, 'trot')).toBe('run'); expect(kindFor(85, 'run')).toBe('run'); expect(kindFor(85, 'trot')).toBe('trot');
+  expect(swing(0)).toBe(0); expect(swing(30)).toBe(1); expect(swing(8)).toBeGreaterThan(swing(5));
+});
+test('rig: per-leg phase offsets move each paw; none = unchanged; surfaces: the floor survives a tiny screen', () => {
+  expect(legs(GAITS.walk, 0.3)).toEqual(legs(GAITS.walk, 0.3, null));
+  expect(legs(GAITS.walk, 0.3, [0.1, 0, 0, 0])[0]).toEqual(legs(GAITS.walk, 0.4)[0]);
+  expect(legs(GAITS.walk, 0.3, [0.1, 0, 0, 0])[1]).toEqual(legs(GAITS.walk, 0.3)[1]);
+  expect(buildSurfaces({ W: 30, gy: 100, m: 20 }).map((s) => s.id)).toEqual(['floor']);
+});
+test('rig art: rig.json describes every part with joints inside the part', async () => {
+  const dir = new URL('../assets/sprites/rig/', import.meta.url), m = await Bun.file(new URL('rig.json', dir)).json();
+  for (const n of ['head', 'body', 'tail', 'flegN', 'flegF', 'hlegN', 'hlegF']) {
+    const p = m[n]; expect(p.w).toBeGreaterThan(10); expect(p.pivot[0]).toBeLessThan(p.w); expect(p.pivot[1]).toBeLessThan(p.h);
+    if (n.includes('leg')) { expect(p.foot[1]).toBeGreaterThan(p.h * 0.9); expect(p.attach[0]).toBeGreaterThan(0); }
+    expect(await Bun.file(new URL(n + '.png', dir)).exists()).toBe(true);
+  }
 });

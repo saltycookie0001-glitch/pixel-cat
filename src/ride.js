@@ -3,9 +3,11 @@
 // ponytail: macOS has no window source, so g.win stays null and the feature is off there. Only the foreground window is ever offered (one at a time).
 import { clamp, rand, sgn } from './util.js';
 import { setState, margin } from './behaviors.js';
-import { floorMin, wallStand, goTop, goThen, hopTo, onIcon } from './roam.js';
+import { onIcon } from './roam.js';
+import { floorMin, goThen, fall, planStep } from './legs.js';
+import { winBox } from './surfaces.js';
 
-const RIDE = { minW: 150, minH: 60, stableS: 8, climb: 70, follow: 10, cool: [480, 900], staleS: 3 }; // widths in world units; stable: the window must rest this long first; climb: wall height to scale (the cat first walks up the screen beside the window)
+const RIDE = { minW: 150, minH: 60, stableS: 8, follow: 10, cool: [480, 900], staleS: 3 }; // widths in world units; stable: the window must rest this long first
 
 // Called with every helper message (a window rect in CSS px, or null).
 export function setWindow(g, w) {
@@ -19,31 +21,19 @@ export function setWindow(g, w) {
 export const usable = (g, w) => !!w && w.r - w.l >= RIDE.minW && w.b - w.t >= RIDE.minH && w.t >= floorMin(g) + 2 && w.t <= g.gy - 40
   && Math.min(w.r, g.W - margin(g)) - Math.max(w.l, margin(g)) >= RIDE.minW * 0.7;
 
-const boxOf = (g, c, w) => ({ id: w.id, win: true, l: w.l, r: w.r, t: w.t, b: Math.min(w.b, w.t + RIDE.climb), cx: (w.l + w.r) / 2, // b: the cat walks up beside the window and scales only the last stretch
-  hxFor: (side) => { const m = margin(g), a = Math.max(w.l, m) + 18, b = Math.min(w.r, g.W - m) - 18; return clamp(side > 0 ? a + rand(0, 30) : b - rand(0, 30), a, b); } });
-
-// Where to stand beside the window: { x, side } (wall to climb) or just a spot beside it for a hop (no climb art / no room for the climb sprite).
-function plan(g, c, w) {
-  const box = boxOf(g, c, w), m = margin(g), ws = wallStand(g, c, box);
-  if (ws) return { box, ws };
-  const side = w.l - 16 >= m ? -1 : w.r + 16 <= g.W - m ? 1 : 0;
-  return side ? { box, hopX: side < 0 ? w.l - 16 : w.r + 16 } : null;
-}
-
 export function rideOk(g, c) {
   const w = g.win;
   return g.desktop && !!w && c.cd.ride <= 0 && !c.perch && !c.inHouse && !g.bowl && !g.laser.on && c.stats.energy >= 30 && c.stats.mood >= 35
-    && g.time - (g.winSince ?? g.time) >= RIDE.stableS && usable(g, w) && !!plan(g, c, w);
+    && g.time - (g.winSince ?? g.time) >= RIDE.stableS && usable(g, w) && g.winOk === w && !!planStep(g, c, w.l, w.id);
 }
 
+// Walk, jump or climb (planner in legs.js: usually up the side of the window from the floor) to the top edge, then sit there.
 export function goRide(g, c) {
-  const w = g.win, p = plan(g, c, w);
+  const w = g.win;
   c.cd.ride = rand(...RIDE.cool);
-  if (!p) return;
+  if (!w || g.winOk !== w || !planStep(g, c, w.l, w.id)) return;
   c.rideTo = { id: w.id, l: w.l, t: w.t };
-  if (p.ws) return goTop(g, c, p.box, onWindow);
-  const { box } = p;
-  goThen(g, c, p.hopX, Math.min(g.gy, box.b + 4), () => hopTo(g, c, box.hxFor(sgn(box.cx - p.hopX)), box.t, { perch: box, then: onWindow }));
+  goThen(g, c, winBox(w, margin(g), g.W).hxFor(sgn(w.l + w.r - 2 * c.x)), w.id, () => onWindow(g, c));
 }
 
 function onWindow(g, c) { // on the edge: remember where along it she sits, then sit or nap like on an icon
@@ -57,14 +47,16 @@ function onWindow(g, c) { // on the edge: remember where along it she sits, then
 // Fall off the window: jumpdown in the air, land crouch on touchdown (roam.js hop with drop).
 function drop(g, c) {
   c.perch = null; c.rideTo = null;
-  hopTo(g, c, c.x, Math.min(g.gy, c.y + 70), { drop: true, then: () => setState(g, 'sit') });
+  fall(g, c, () => setState(g, 'sit')); // to the surface below (floor or an icon), landing crouch
 }
 
 // Every simulation step (before the cat updates): follow the window, drop when it is gone, keep the pet window's z-order and the props hidden while riding.
 export function rideStep(g, dt) {
   if (g.win && g.time - (g.winAt ?? g.time) > RIDE.staleS) g.win = null; // helper dead or hung: the window is gone (drops a rider at once, no new ride)
+  g.winOk = usable(g, g.win) ? g.win : null; // surfaces.js: a usable foreground window is a surface
   const c = g.cat, p = c.perch, w = g.win;
   if (p?.win) {
+    if (c.state === 'walk' && w) p.off = c.x - w.l; // she walks along the top edge: remember where
     if (!w || w.id !== p.id || !usable(g, w)) drop(g, c);
     else {
       const m = margin(g), tx = clamp(w.l + p.off, Math.max(w.l, m) + 14, Math.min(w.r, g.W - m) - 14), a = 1 - Math.exp(-RIDE.follow * dt);
@@ -76,7 +68,6 @@ export function rideStep(g, dt) {
     if (!['walk', 'climb', 'hop'].includes(c.state) || (c.state === 'walk' && !c.goal?.busy)) c.rideTo = null; // any other walk (laser, bowl, wander) is an interruption
     else if (!w || w.id !== t.id || Math.abs(w.l - t.l) + Math.abs(w.t - t.t) > 12 || !usable(g, w)) {
       c.rideTo = null;
-      if (c.state === 'climb') { c.cl = null; c.bobY = 0; }
       if (c.state === 'climb' || c.state === 'walk' || c.state === 'hop') setState(g, 'sit');
     }
   }

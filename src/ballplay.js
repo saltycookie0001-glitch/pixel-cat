@@ -25,7 +25,7 @@ export function startBall(g, c) {
 
 export function ballNotice(g, c) {
   const b = g.ball;
-  if (c.cd.ball > 0 || c.stats.energy <= 12 || !(b.drag || b.speed > 30)) return false;
+  if (c.cd.ball > 0 || c.stats.energy <= 12 || !(b.drag || b.speed > 30) || (g.desktop && !c.perch && c.y < g.gy - 3)) return false; // not from a raised house ground: the ball is on the floor
   startBall(g, c);
   return true;
 }
@@ -76,7 +76,7 @@ export const BALL_UPDATE = {
     if (b.drag) { stand = 40; speed = d > 120 ? 70 : 30; }
     let tx = b.x + side * stand;
     if (tx < margin(g) || tx > g.W - margin(g)) tx = b.x - side * stand; // ball against a wall: stand on the open side (no rattling)
-    const arrived = moveToward(g, c, dt, tx, speed, 2, g.gy); // the ball lives on the floor line
+    const arrived = moveToward(g, c, dt, tx, speed, 2); // the ball lives on the floor line (the cat jumped down to it first)
     if (b.drag || !grounded) return;
     if (b.speed > 45 && d < D + 40 && c.cd.act <= 0) { // rolling ball close by: pounce at where it is going
       return setState(g, 'pounce', { tx: b.x + b.vx * 0.3 - sgn(b.vx || dx) * D * 0.9, kind: 'ball', wind: 0.3 });

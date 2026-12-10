@@ -2,6 +2,8 @@
 // Autoplay rules: the AudioContext is only created inside a user gesture (unlock()).
 import { rand } from './util.js';
 
+const VOICE = 0.7; // the cat's own sounds (meows, hiss, purr, chirp) are 30% quieter than the rest; the call factor in _vol() applies on top
+
 export class Sound {
   constructor() { this.ctx = null; this.on = false; this.hidden = false; this.call = false; this.quiet = true; this.callTimer = 0; this.purrWant = false; this.p = null; this.lastThud = 0; this.voice = null; }
 
@@ -72,7 +74,7 @@ export class Sound {
       src.start(); lfo.start(); sub.start();
       this.p = { src, lfo, sub, out };
     }
-    if (this.p) this.p.out.gain.setTargetAtTime(on ? 1.5 : 0, c.currentTime, on ? 0.3 : 0.08);
+    if (this.p) this.p.out.gain.setTargetAtTime(on ? 1.5 * VOICE : 0, c.currentTime, on ? 0.3 : 0.08);
   }
 
   // Voice channel: the cat has one voice. A new meow or hiss is dropped while one plays (plus a short gap after it);
@@ -123,7 +125,7 @@ export class Sound {
     s.playbackRate.value = (kind === 'angry' ? rand(0.78, 0.86) : rand(0.92, 1.08));
     if (!this._takeVoice(s.buffer.duration / s.playbackRate.value, kind === 'angry')) return;
     this.lastMeow = name;
-    g.gain.value = rand(0.85, 1) * (kind === 'soft' ? 0.55 : 1);
+    g.gain.value = rand(0.85, 1) * (kind === 'soft' ? 0.55 : 1) * VOICE;
     s.connect(g); g.connect(this.master); s.start();
     this.voice.src = s; this.voice.gain = g;
   }
@@ -139,7 +141,7 @@ export class Sound {
     if (voice) { this.voice.src = s; this.voice.gain = g; }
   }
 
-  hiss() { if (this._ok() && this._takeVoice(0.47, true)) this._burst(3500, 0.45, 0.35, 'highpass', true); }
+  hiss() { if (this._ok() && this._takeVoice(0.47, true)) this._burst(3500, 0.45, 0.35 * VOICE, 'highpass', true); }
   munch() { if (this._ok()) this._burst(900, 0.08, 0.25, 'bandpass'); }
   tick() { if (this._ok()) this.blip(900, 0.04, 0.12); }
 
@@ -151,7 +153,7 @@ export class Sound {
     o.connect(g); g.connect(this.master); o.start(t); o.stop(t + dur + 0.02);
   }
 
-  chirp() { this.blip(rand(520, 700), 0.14, 0.22); }
+  chirp() { this.blip(rand(520, 700), 0.14, 0.22 * VOICE); }
 
   thud(v) {
     if (!this._ok()) return;

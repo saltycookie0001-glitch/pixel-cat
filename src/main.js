@@ -11,12 +11,17 @@ import { makeBall, stepBall } from './physics.js';
 import { drawBall, drawBowl, drawLaser, drawJunk } from './props.js';
 import { updateCat, driftStats, isActive, setState, addStates } from './behaviors.js';
 import { ROAM, setIcons, climb, rummage } from './roam.js';
-import { HOUSE, loadHouse, layoutHouse, drawHouse, nudgeBall, goHome, goRoof, goBowl, goPost, fillBowl } from './house.js';
+import { HOUSE, loadHouse, layoutHouse, drawHouse, drawHouseFront, nudgeBall, goHome, goRoof, goBowl, goPost, fillBowl } from './house.js';
+import { HOME, houseHit, houseClick } from './home.js';
+import { WALK } from './walk.js';
+import { CARRY, carryStart, carryEnd } from './carry.js';
+import { surfacesOf, curSurf } from './legs.js';
 import { onCatClick } from './reactions.js';
 import { bindInput } from './input.js';
 import { createUI } from './ui.js';
 import { Blinker } from './blink.js';
 import { loadAnims } from './anim.js';
+import { loadRig } from './rig.js';
 import { clamp, rand } from './util.js';
 import { newTraits } from './brain.js';
 import { catchUp, tickAppetite } from './rhythm.js';
@@ -38,7 +43,7 @@ if (saved.t) { driftStats(stats, false, false, Math.min((Date.now() - saved.t) /
 const sound = new Sound();
 sound.quiet = saved.quiet;
 const sprites = makeSprites();
-addStates(ROAM); addStates(HOUSE); // desktop-only states: hop, rummage, enter, chore
+addStates(WALK); addStates(ROAM); addStates(HOUSE); addStates(HOME); addStates(CARRY); // walk (surfaces), desktop-only states: hop, rummage, enter, chore, carry
 const g = {
   W: 0, H: 0, P: 4, gy: 0, time: 0, sprites, audio: sound, fx: new Particles(), scene: desktop ? new DesktopScene() : new Scene(), desktop, groundOff: desktop ? 0 : 3, exactH: 0, icons: [], iconRaw: null, junk: null,
   cat: new Cat(stats, 100), ball: makeBall(60, 20), laser: { on: false, vis: false, x: 0, y: 0, hit: 0 },
@@ -47,7 +52,7 @@ const g = {
 g.ball.onBounce = (v) => sound.thud(v);
 const blinker = g.blinker = new Blinker();
 g.cat.sprites = sprites;
-if (location.search.includes('debug')) window.__pixelCat = { g, fill, goRide, rideOk, setState, stats, climb, rummage, step, goHome, goRoof, goBowl, goPost }; // test hook
+if (location.search.includes('debug')) window.__pixelCat = { g, fill, goRide, rideOk, setState, stats, climb, rummage, step, goHome, goRoof, goBowl, goPost, surfacesOf, curSurf, carryStart, carryEnd, render }; // test hook
 
 const ui = createUI({
   feed() { sound.tick(); feed(); },
@@ -135,7 +140,7 @@ g.ball.x = g.W * 0.75;
 
 if (desktop) loadHouse(g);
 if (desktop) initCloud(g, { dismissed, act: (a) => window.desktopPet.updateAction(a), onDismiss: (v) => { dismissed = v; persist(); } });
-bindInput(canvas, g, { gesture, catClick: () => onCatClick(g), cloudHit: (p) => cloudHit(g, p), cloudClick: (w) => cloudClick(g, w) });
+bindInput(canvas, g, { carryStart: (p) => carryStart(g, p), carryEnd: () => carryEnd(g), gesture, catClick: () => onCatClick(g), houseHit: (p) => houseHit(g, p), houseClick: () => houseClick(g), cloudHit: (p) => cloudHit(g, p), cloudClick: (w) => cloudClick(g, w) });
 if (desktop) {
   setupDesktop(g, { stats, sound, commands: { fill() { gesture(); fill(); }, quiet() { sound.setQuiet(!sound.quiet); persist(); }, feed() { gesture(); feed(); }, laser: toggleLaser, yarn: resetYarn, sound() { gesture(); setSound(!sound.on); } } });
 }
@@ -145,7 +150,7 @@ let uiT = 0, saveT = 0, phaseT = 0;
 function step(dt) {
   g.time += dt;
   g.stroke *= Math.exp(-4 * dt);
-  g.petting = g.overCat && g.stroke > 6 && !g.ball.drag;
+  g.petting = g.overCat && g.stroke > 6 && !g.ball.drag && g.cat.state !== 'carry';
   if (g.petting) g.lastTouch = g.time;
   if (desktop) rideStep(g, dt);
   updateCat(g, dt);
@@ -178,6 +183,7 @@ function render(t) {
     if (g.junk) drawJunk(ctx, P, g.junk);
   }
   g.cat.draw(ctx, P, sprites, g.cat.y, t);
+  if (!g.boost) drawHouseFront(ctx, P, g);
   if (!g.boost) drawBall(ctx, P, g.ball, g.gy + g.groundOff);
   if (!(g.laser.hit > 0 && Math.floor(t * 20) % 2)) drawLaser(ctx, P, g.laser, t);
   g.fx.draw(ctx, P);
@@ -217,6 +223,7 @@ let tries = 0;
 (async function loadArt() {
   const ok = await loadSprites(sprites, tries > 0);
   const frags = await loadAnims(sprites, tries > 0 ? '?v=' + Date.now() : ''); // optional multi-frame animations, picked up as they appear
+  await loadRig(sprites, tries > 0 ? '?v=' + Date.now() : ''); // cut-out walk parts (optional)
   layout();
   if ((!ok || frags < 3) && ++tries < 120) setTimeout(loadArt, ok ? 30000 : 5000);
 })();

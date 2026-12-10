@@ -77,7 +77,7 @@ function spawnProbe() {
   });
 }
 
-module.exports = {
+module.exports = process.platform === 'darwin' ? require('./icons-mac.cjs') : {
   // handle: win.getNativeWindowHandle() (pet window). zReady fires once the window sits at the bottom, so it can be shown without ever flashing over apps.
   // failed(true) when the helper cannot run (never shown above apps instead), failed(false) if it recovers.
   start(cb, handle, zReady, failed) { emit = cb; onZ = zReady; onFail = failed; zTimer = setTimeout(fail, Z_WAIT_MS); hwnd = handle.length >= 8 ? handle.readBigUInt64LE(0) : BigInt(handle.readUInt32LE(0)); spawnProbe(); },

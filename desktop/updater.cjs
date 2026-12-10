@@ -4,7 +4,10 @@ const REPO = 'saltycookie0001-glitch/pixel-cat';
 const RELEASES_URL = 'https://github.com/' + REPO + '/releases/latest'; // the only URL ever opened
 const API_URL = 'https://api.github.com/repos/' + REPO + '/releases/latest';
 const FIRST_CHECK_MS = 10_000, EVERY_MS = 6 * 3600_000, FETCH_MS = 15_000, CHECK_MS = 30_000;
-const PORTABLE = !!process.env.PORTABLE_EXECUTABLE_FILE;
+const MAC = process.platform === 'darwin';
+// ponytail: portable and macOS builds only check the version and open the release page. An unsigned mac app cannot auto-install with electron-updater;
+// upgrade: sign and notarize (paid Apple Developer account), then use the normal path.
+const PORTABLE = !!process.env.PORTABLE_EXECUTABLE_FILE || MAC;
 // Dev test only: a local feed from dev-app-update.yml. Never active in a packaged build.
 const DEV_TEST = !app.isPackaged && process.env.PIXELCAT_DEV_UPDATE === '1';
 
@@ -99,7 +102,7 @@ function menuItems() {
     case 'ready': items.push({ label: 'Restart to update to v' + s.version, click: () => au.quitAndInstall(true, true) }); break;
     case 'available':
       items.push(PORTABLE
-        ? { label: 'Update available: v' + s.version + ' \u2014 Open download page', click: () => shell.openExternal(RELEASES_URL) }
+        ? { label: 'Update available: v' + s.version + ' \u2014 ' + (MAC ? 'Download' : 'Open download page'), click: () => shell.openExternal(RELEASES_URL) }
         : { label: 'Update available: v' + s.version + ' \u2014 Download', click: download });
       break;
     default: items.push({

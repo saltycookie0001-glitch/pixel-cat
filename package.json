@@ -1,6 +1,6 @@
 {
   "name": "pixel-cat",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,6 +8,7 @@
     "desktop": "electron desktop/main.cjs",
     "check": "bun build src/main.js --target=browser --outdir=.check && bun build server.ts --target=bun --outdir=.check && bun build desktop/main.cjs desktop/preload.cjs --target=node --external electron --outdir=.check && rm -rf .check",
     "dist": "electron-builder --win portable nsis --x64 --publish never",
+    "dist:mac": "electron-builder --mac --publish never",
     "predist": "bun -e \"require('fs').copyFileSync('build/icon-src/tray_32.png','desktop/tray.png')\""
   },
   "trustedDependencies": [
@@ -59,6 +60,22 @@
         }
       ],
       "icon": "build/icon.ico"
+    },
+    "mac": {
+      "target": [
+        { "target": "dmg", "arch": ["universal"] },
+        { "target": "zip", "arch": ["universal"] }
+      ],
+      "category": "public.app-category.entertainment",
+      "icon": "build/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "Pixel-Cat-${version}-mac.${ext}",
+      "extendInfo": {
+        "LSUIElement": true,
+        "NSAppleEventsUsageDescription": "Pixel Cat reads the positions of your desktop icons from Finder so the cat can climb on them."
+      }
     },
     "nsis": {
       "oneClick": true,

@@ -1,8 +1,16 @@
 // Cat entity: position, springs (squash & stretch), rendering. AI lives in behaviors.js.
 import { clamp } from './util.js';
 
-const DIST_POSES = new Set(['walk', 'run']); // frames follow distance travelled, not time
+const DIST_POSES = new Set(['walk', 'run', 'backwalk', 'frontwalk']); // frames follow distance travelled, not time
+const SOFT = new Set(['walk', 'backwalk', 'frontwalk', 'land', 'jump']); // no pose-swap squash into or out of these
 
+// Animation tuning (12 principles). All values are fractions or seconds; change here only.
+export const ANIM = {
+  leapStretch: 0.10, // body gets this much taller on take-off (width follows: volume kept)
+  landSquash: [0.10, 0.14], // body gets this much shorter on landing (min, max; scales with impact speed)
+  breath: { sit: [0.015, 2.4], sleep: [0.02, 1.3], groom: [0.018, 2.4] }, // [amplitude, rad/s]; sleep is slower
+  shadowAlpha: 0.26, shadowFade: 0.6, shadowShrink: 0.45, shadowRise: 70, // shadow shrinks/fades fully at z = shadowRise
+};
 // ponytail: assumes source art faces right (true for current sprites); flip to -1 if art changes.
 export const NATIVE_FACING = 1;
 // Poses whose art faces LEFT (play: the striking paw is on the left). All other poses face right.
@@ -56,7 +64,9 @@ export class Cat {
         const d = a.eyeRects?.[i] || a.eyeRect, o = a.headOffsets?.[i] || [0, 0];
         patch = { img: s[this.eye], src: a.eyeRect, dst: [d[0] + (a.eyeRects ? 0 : o[0]), d[1] + (a.eyeRects ? 0 : o[1]), d[2], d[3]] };
       }
-      return { img, w: img.naturalWidth, h: img.naturalHeight, patch };
+      let next = null; // short cross-fade into the next frame (meta fade, e.g. turn); pixel-crisp the rest of the time
+      if (a.fade && !a.loop && i < n - 1) { const left = (i + 1) / a.fps - this.animT; if (left < a.fade) next = { img: a.frames[i + 1], alpha: 1 - left / a.fade }; }
+      return { img, w: img.naturalWidth, h: img.naturalHeight, patch, next };
     }
     if (this.pose === 'walk' && s.frames) { // standing on a walk pose shows walk_0, never the old walk.png
       const i = this.spd() < 1 ? 0 : Math.floor((((this.stride % 1) + 1) % 1) * s.frames.length);
@@ -79,11 +89,12 @@ export class Cat {
   }
 
   squash(sx, sy) { this.sx = sx; this.sy = sy; }
+  squashY(sy) { this.squash(1 / sy, sy); } // volume-preserving: feet stay anchored (layer draws from the bottom edge)
 
   springs(dt) {
     if (this.pose !== this._lp) { // pose swap: hard cut + tiny squash
       this.animT = 0;
-      if (this._lp && this.pose !== 'walk' && this._lp !== 'walk') this.squash(1.03, 0.96);
+      if (this._lp && !SOFT.has(this.pose) && !SOFT.has(this._lp)) this.squash(1.03, 0.96); // land keeps its own impact squash
       this._lp = this.pose;
     }
     this.vsx += ((1 - this.sx) * 260 - this.vsx * 16) * dt; this.sx += this.vsx * dt;
@@ -106,10 +117,8 @@ export class Cat {
   draw(ctx, P, sprites, gy, time) {
     const s = sprites[this.pose] || sprites.sit;
     let sx = Number.isFinite(this.sx) ? this.sx : 1, sy = Number.isFinite(this.sy) ? this.sy : 1;
-    if (!s.anim) { // animated poses already breathe in their frames
-      if (this.pose === 'sleep') sy *= 1 + 0.035 * Math.sin(time * 1.6);
-      else if (this.pose === 'sit' || this.pose === 'groom') { sy *= 1 + 0.018 * Math.sin(time * 2.4); sx *= 1 - 0.008 * Math.sin(time * 2.4); }
-    }
+    const br = ANIM.breath[s.anim?.frames.length > 1 ? '' : this.state === 'sit' || this.state === 'sleep' ? this.state : this.pose]; // animated groom already moves in its frames
+    if (br) { const b = 1 + br[0] * Math.sin(time * br[1]); sy *= b; sx /= b; }
     const fd = clamp(this.fade, 0, 1);
     if (fd <= 0.01) return; // inside the house
     sx *= 0.75 + 0.25 * fd; sy *= 0.75 + 0.25 * fd; // shrinks into the doorway
@@ -131,6 +140,7 @@ export class Cat {
     if (flip) ctx.scale(-1, 1);
     if (f.img) {
       ctx.drawImage(f.img, -ax, -ay, dw, dh);
+      if (f.next) { const ga = ctx.globalAlpha; ctx.globalAlpha = ga * f.next.alpha; ctx.drawImage(f.next.img, -ax, -ay, dw, dh); ctx.globalAlpha = ga; }
       if (f.patch) {
         const [sx0, sy0, sw, sh] = f.patch.src, [ex, ey, ew, eh] = f.patch.dst, kx = dw / f.w, ky = dh / f.h;
         ctx.drawImage(f.patch.img, sx0, sy0, sw, sh, -ax + ex * kx, -ay + ey * ky, ew * kx, eh * ky);
@@ -153,9 +163,9 @@ export class Cat {
   }
 
   shadow(ctx, P, gy, f) {
-    const lift = clamp(this.z / 70, 0, 1), w = (f.w * this.ku * 0.5) * (1 - lift * 0.45);
+    const lift = clamp(this.z / ANIM.shadowRise, 0, 1), w = (f.w * this.ku * 0.5) * (1 - lift * ANIM.shadowShrink);
     ctx.fillStyle = '#1a0f0c';
-    ctx.globalAlpha = 0.26 * (1 - lift * 0.6) * clamp(this.fade, 0, 1);
+    ctx.globalAlpha = ANIM.shadowAlpha * (1 - lift * ANIM.shadowFade) * clamp(this.fade, 0, 1);
     for (let j = -2; j <= 2; j++) {
       const hw = Math.round((w / 2) * Math.sqrt(1 - (j / 3) ** 2));
       ctx.fillRect(Math.round(this.x - hw) * P, Math.round(gy + j) * P, hw * 2 * P, P);

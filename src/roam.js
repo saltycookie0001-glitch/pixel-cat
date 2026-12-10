@@ -3,6 +3,10 @@
 import { clamp, rand, chance, sgn } from './util.js';
 import { setState, margin, wander, GRAV } from './behaviors.js';
 import { layoutHouse } from './house.js';
+import { ANIM } from './cat.js';
+
+const CLIMB = { minRise: 24, speed: 22, edge: 4, ledgeT: 0.4, ledgeDrop: 0.35 }; // climb a box side when it is at least minRise higher (world units); speed in units/s
+const HOP = { wind: [0.4, 0.8], crouch: 0.07, wiggle: 0.7 }; // anticipation before a hop: duration range (s), crouch depth, wiggle amplitude (px)
 
 // The cat's head must stay on screen: lowest ground y it may stand on.
 export const floorMin = (g) => Math.ceil(g.sprites.sit.h * g.cat.ku * 1.15);
@@ -38,6 +42,15 @@ export function roamPoint(g, c) {
 
 export const goThen = (g, c, x, y, next) => setState(g, 'walk', { goal: { kind: 'point', x, y, speed: clamp(Math.hypot(x - c.x, y - c.y) / 8, 34, 80), stop: 2, busy: true, max: 50, next } });
 export const hopTo = (g, c, x, y, o = {}) => setState(g, 'hop', { x, y, ...o });
+// Climbing needs the climb + ledge sprites and a big enough rise; returns where to stand beside the box, else null (hop instead).
+const wallStand = (g, c, i) => {
+  const S = g.sprites;
+  if (!S.climb?.anim || !S.climbledge?.anim || Math.min(g.gy, i.b + 4) - i.t < CLIMB.minRise) return null;
+  const hw = (S.climb.w * c.ku) / 2, m = margin(g);
+  let side = c.x <= i.cx ? 1 : -1, x = side > 0 ? i.l + CLIMB.edge - hw : i.r - CLIMB.edge + hw; // hands (right of the art) touch the near side
+  if (x < m || x > g.W - m) { side = -side; x = side > 0 ? i.l + CLIMB.edge - hw : i.r - CLIMB.edge + hw; }
+  return x >= m && x <= g.W - m ? { x, side } : null;
+};
 export function descend(g, c, then) { // jump from the icon to the ground in front of it
   const p = c.perch, m = margin(g);
   hopTo(g, c, clamp(p.cx + rand(-14, 14), m, g.W - m), Math.min(g.gy, p.b + 4), { then });
@@ -48,11 +61,13 @@ export function climb(g, c) {
   if (!list.length) return wander(g, c);
   const ic = list[Math.floor(Math.random() * list.length)];
   c.cd.climb = rand(120, 240);
-  goThen(g, c, ic.cx, Math.min(g.gy, ic.b + 4), () => hopTo(g, c, ic.cx, ic.t, { perch: ic, then: () => {
-    c.perchUntil = g.time + rand(40, 100);
-    if (c.stats.energy < 85 && c.cd.sleep <= 0 && chance(0.5)) setState(g, 'sleep');
-    else { setState(g, 'sit'); c.dur = rand(4, 8); }
-  } }));
+  const w = wallStand(g, c, ic);
+  goThen(g, c, w ? w.x : ic.cx, Math.min(g.gy, ic.b + 4), () => (w ? setState(g, 'climb', { ic, ...w, then: onIcon }) : hopTo(g, c, ic.cx, ic.t, { perch: ic, then: onIcon })));
+}
+function onIcon(g, c) {
+  c.perchUntil = g.time + rand(40, 100);
+  if (c.stats.energy < 85 && c.cd.sleep <= 0 && chance(0.5)) setState(g, 'sleep');
+  else { setState(g, 'sit'); c.dur = rand(4, 8); }
 }
 
 export function rummage(g, c) {
@@ -68,19 +83,59 @@ export function rummage(g, c) {
 const ENTER = {}, UPDATE = {};
 
 // hop: ballistic jump to (x, y) on the ground plane. z is the arc, x/y move linearly; flight time follows distance.
-ENTER.hop = (g, c, o) => {
+ENTER.hop = (g, c, o) => { // anticipation first (face target, crouch, wiggle), then launch()
+  const pa = g.sprites.pounce?.anim;
+  c.hop = { ...o, wind: rand(...HOP.wind) }; c.hold = null; c.vx = c.vy = 0; c.face = sgn(o.x - c.x) || c.face; c.landed = false;
+  if (g.sprites.jump?.anim) { c.pose = 'jump'; c.hold = [0, 0]; } // crouch frame held (+ wiggle)
+  else if (pa && pa.events.leap !== undefined) { c.pose = 'pounce'; c.hold = [1, 2]; } // crouch + wiggle loop
+  else c.pose = 'sit';
+};
+function launch(g, c, o) {
   const pa = g.sprites.pounce?.anim, ev = pa?.events, T = clamp(0.32 + Math.hypot(o.x - c.x, o.y - c.y) / 320, 0.32, 0.6);
-  Object.assign(c, { hop: { ...o, T }, perch: null, pose: 'pounce', landed: false, hold: null, face: sgn(o.x - c.x) || c.face });
+  const jump = !!g.sprites.jump?.anim; // jump frames: crouch, takeoff, mid-air, landing
+  const down = !jump && o.y - c.y >= CLIMB.minRise && !!g.sprites.jumpdown?.anim; // without them a drop: jumpdown in the air, land crouch on touchdown
+  Object.assign(c, { hop: { ...o, T, wind: undefined, down, jump }, perch: null, pose: jump ? 'jump' : down ? 'jumpdown' : 'pounce', landed: false, hold: null, ox: 0, t: 0 });
   c.vz = (GRAV * T) / 2; c.vx = (o.x - c.x) / T; c.vy = (o.y - c.y) / T;
-  c.squash(0.85, 1.2); g.audio.chirp();
-  if (pa && ev.leap !== undefined) c.animT = ev.leap / pa.fps;
+  c.squashY(1 + ANIM.leapStretch); g.audio.chirp();
+  if (!jump && !down && pa && ev.leap !== undefined) c.animT = ev.leap / pa.fps;
+  else if (jump) c.animT = 1.5 / g.sprites.jump.anim.fps; // take-off frame at once (the held crouch left animT far ahead: one frame of 'landing' would flash)
 };
 UPDATE.hop = (g, c) => {
   const h = c.hop, a = g.sprites.pounce?.anim, ev = a?.events;
-  if (a && ev.leap !== undefined && ev.land !== undefined && c.pose === 'pounce') c.animT = (ev.leap + Math.min(1, c.t / h.T) * (ev.land - ev.leap)) / a.fps; // stretch the leap frames over the flight
+  if (h.wind !== undefined) { // anticipation phase
+    c.vx = c.vy = 0; c.ox = Math.sin(c.t * 60) * HOP.wiggle * Math.min(1, c.t / 0.15);
+    c.squashY(1 - HOP.crouch * Math.sin(Math.min(1, c.t / h.wind) * Math.PI / 2));
+    if (c.t >= h.wind) launch(g, c, h);
+    return;
+  }
+  if (h.jump) { const ja = g.sprites.jump.anim, p = c.t / h.T; c.animT = ((c.landed || p >= 0.8 ? 3 : p < 0.2 ? 1 : 2) + 0.5) / ja.fps; } // takeoff, mid-air, landing front paws first
+  else if (a && ev.leap !== undefined && ev.land !== undefined && c.pose === 'pounce') c.animT = (ev.leap + Math.min(1, c.t / h.T) * (ev.land - ev.leap)) / a.fps; // stretch the leap frames over the flight
   if (!c.landed && c.t < h.T + 0.8) return;
+  if (h.jump || (h.down && g.sprites.land?.anim)) { // touchdown: hold the landing pose for a moment before moving on
+    if (h.lt === undefined) { h.lt = c.t; Object.assign(c, { x: h.x, y: h.y, z: 0, vx: 0, vy: 0, vz: 0 }); if (!h.jump) c.pose = 'land'; }
+    if (c.t < h.lt + (h.jump ? 0.12 : 0.2)) return;
+  }
   Object.assign(c, { x: h.x, y: h.y, z: 0, vx: 0, vy: 0, vz: 0, perch: h.perch || null });
   if (h.then) h.then(g, c); else setState(g, 'sit');
+};
+
+// climb: scale the box's side with the climb cycle (bobY lifts the cat, y stays on the ground so the shadow does too), then pull over the ledge.
+ENTER.climb = (g, c, o) => {
+  const S = g.sprites, rise = Math.min(g.gy, o.ic.b + 4) - o.ic.t, drop = Math.min(rise * 0.5, S.climbledge.h * c.ku * CLIMB.ledgeDrop);
+  c.cl = { ...o, rise, up: rise - drop, x0: o.x, ph: 0, T: Math.max(0.8, (rise - drop) / CLIMB.speed) };
+  c.vx = c.vy = 0; c.x = o.x; c.face = o.side; c.pose = 'climb'; g.audio.chirp();
+};
+UPDATE.climb = (g, c) => {
+  const k = c.cl, ic = k.ic;
+  c.vx = c.vy = 0;
+  if (k.ph === 0) {
+    c.bobY = -k.up * Math.min(1, c.t / k.T);
+    if (c.t >= k.T) { k.ph = 1; k.t0 = c.t; c.pose = 'climbledge'; }
+  } else {
+    const u = Math.min(1, (c.t - k.t0) / CLIMB.ledgeT);
+    c.bobY = -(k.up + (k.rise - k.up) * u); c.x = k.x0 + (ic.cx - k.x0) * u * u; // haul over: forward and up
+    if (u >= 1) { Object.assign(c, { x: ic.cx, y: ic.t, z: 0, vx: 0, vy: 0, bobY: 0, perch: ic, cl: null }); c.squashY(0.94); k.then(g, c); }
+  }
 };
 
 // rummage: peer into the bin (butt wiggle), dig with paw swipes (debris flies), then pull out a prop.
@@ -110,4 +165,4 @@ UPDATE.rummage = (g, c) => {
   } else if (c.t > c.dur) setState(g, chance(0.5) ? 'groom' : 'sit');
 };
 
-export const ROAM = { enter: ENTER, update: UPDATE, pose: { hop: 'pounce', rummage: 'sit' } };
+export const ROAM = { enter: ENTER, update: UPDATE, pose: { hop: 'pounce', climb: 'climb', rummage: 'sit' } };

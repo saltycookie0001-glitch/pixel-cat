@@ -1,0 +1,38 @@
+{
+ "backwalk": {
+  "frames": 4,
+  "fps": 1,
+  "loop": true,
+  "headMoves": false,
+  "events": {}
+ },
+ "frontwalk": {
+  "frames": 4,
+  "fps": 1,
+  "loop": true,
+  "headMoves": false,
+  "events": {}
+ },
+ "backsit": {
+  "frames": 1,
+  "fps": 1,
+  "loop": false,
+  "headMoves": false,
+  "events": {}
+ },
+ "turn": {
+  "frames": 4,
+  "fps": 16.666666666666668,
+  "loop": false,
+  "headMoves": false,
+  "events": {},
+  "fade": 0.06
+ },
+ "jump": {
+  "frames": 4,
+  "fps": 12,
+  "loop": false,
+  "headMoves": false,
+  "events": {}
+ }
+}

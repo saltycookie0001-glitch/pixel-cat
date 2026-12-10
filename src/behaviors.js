@@ -1,6 +1,7 @@
 // Cat state machine core. States: sit walk(goal) groom stretch sleep pounce scared eat pet grumpy annoyed
 // + ball states (ballplay.js: look stalk crouch bat). Decisions live in brain.js.
 import { clamp, rand, chance, sgn, approach } from './util.js';
+import { ANIM } from './cat.js';
 import { reactToPet } from './reactions.js';
 import { decide, hungerSignal, reactCursor } from './brain.js';
 import { animDur } from './anim.js';
@@ -10,10 +11,11 @@ import { houseWindow, exitHouse } from './house.js';
 
 export const GRAV = 520;
 const STRIDE = 0.7; // fraction of sprite width covered per walk cycle
+const WALK = { accel: 110, brake: 260, slowT: 0.45, minSpeed: 9, wind: [0.4, 0.8] }; // ease in/out: accel/brake in units/s^2, start slowing slowT s before the target
 const TURN_PAUSE = 0.15; // turning: stop, pause, flip instantly
 const POSE = { sit: 'sit', walk: 'walk', groom: 'groom', stretch: 'stretch', sleep: 'sleep', pounce: 'pounce', scared: 'scared',
   eat: 'sit', pet: 'sit', grumpy: 'sit', annoyed: 'sit', look: 'sit', stalk: 'walk', crouch: 'sit', bat: 'play' }; // crouch/windup use the low sit pose (the pounce sprite is a mid-air leap)
-const BUSY = new Set(['pounce', 'bat', 'crouch', 'pet', 'eat', 'scared', 'grumpy', 'annoyed', 'hop', 'rummage', 'enter', 'chore']);
+const BUSY = new Set(['pounce', 'bat', 'crouch', 'pet', 'eat', 'scared', 'grumpy', 'annoyed', 'hop', 'climb', 'rummage', 'enter', 'chore']);
 const ENTER = { ...BALL_ENTER }, UPDATE = { ...BALL_UPDATE };
 export const margin = (g) => (g.desktop ? 20 : clamp(g.W * 0.07, 14, 24)); // desktop: half a wide pose + edge room
 
@@ -68,8 +70,7 @@ export function updateCat(g, dt) {
 
 function land(g, c, v) {
   c.z = 0; c.vz = 0; c.landed = true; c.emit('land');
-  const k = clamp(v / 260, 0.1, 0.5);
-  c.squash(1 + k * 0.9, 1 - k * 0.9);
+  c.squashY(1 - clamp((v / 260) * ANIM.landSquash[1], ANIM.landSquash[0], ANIM.landSquash[1]));
   g.fx.dust(c.x - 7, c.y, 2); g.fx.dust(c.x + 7, c.y, 2);
   if (v > 120) g.audio.thud(v * 0.6);
 }
@@ -109,7 +110,10 @@ export function goSleep(g, c) {
   else setState(g, 'sleep');
 }
 
-ENTER.sit = (g, c) => { c.vx = 0; c.dur = rand(2, 5); };
+ENTER.sit = (g, c) => {
+  c.vx = 0; c.dur = rand(2, 5);
+  if (g.sprites.backsit?.anim && c.time - (c.lastBack ?? -99) < 1 && chance(0.6)) c.pose = 'backsit'; // just walked away: sit seen from behind
+};
 ENTER.groom = (g, c) => { c.vx = 0; c.dur = rand(3, 5.5); c.stats.mood = Math.min(100, c.stats.mood + 2); };
 ENTER.stretch = (g, c) => { c.vx = 0; c.dur = (animDur(g.sprites, 'stretch') || 2.1) + 0.3; g.audio.blip(330, 0.3, 0.1); };
 ENTER.sleep = (g, c) => { c.vx = 0; c.zT = 0.5; c.sleepMin = rand(45, 60); c.plays = 0; };
@@ -132,7 +136,7 @@ ENTER.pounce = (g, c, o) => {
   c.tx = o.tx; c.kind = o.kind || 'laser'; c.phase2 = 'wind'; c.vx = 0; c.landed = false;
   c.face = sgn(o.tx - c.x) || c.face;
   c.pose = g.sprites.pounce?.anim?.events.leap !== undefined ? 'pounce' : 'sit'; // animated pounce includes its own crouch
-  const pa = g.sprites.pounce?.anim, wind = Math.max(0.001, o.wind ?? 0.38);
+  const pa = g.sprites.pounce?.anim, wind = Math.max(0.001, o.wind ?? rand(...WALK.wind)); // anticipation: crouch + butt wiggle, randomized
   if (pa && pa.events.leap !== undefined) { c.hold = [1, 2]; c.synth.coil = wind; } // frames 0-2 = crouch + wiggle loop; then 'coil' -> animation plays on to its own leap event
   else c.expect('leap', wind); // static fallback
 };
@@ -208,7 +212,7 @@ UPDATE.pounce = (g, c, dt) => {
       const ev = g.sprites.pounce?.anim?.events, fps = g.sprites.pounce?.anim?.fps;
       const T = ev && ev.land !== undefined && ev.leap !== undefined ? clamp((ev.land - ev.leap) / fps, 0.25, 0.8) : 0.5; // flight time follows the animation
       c.vz = (GRAV * T) / 2; c.vx = clamp(c.tx - c.x, -90, 90) / T;
-      c.squash(0.85, 1.2); g.audio.chirp();
+      c.squashY(1 + ANIM.leapStretch); g.audio.chirp();
     }
   } else if (c.phase2 === 'air') {
     if (c.took('land') && c.landed) { // contact: physical touchdown (the animation's own land event may arrive a frame early)
@@ -229,22 +233,35 @@ export function moveToward(g, c, dt, tx, speed, stop, ty = c.y) {
   tx = clamp(tx, margin(g), g.W - margin(g)); // targets outside the walkable range could never be reached
   ty = g.desktop ? clamp(ty, floorMin(g), g.gy) : c.y;
   const dx = tx - c.x, dy = ty - c.y, dist = Math.hypot(dx, dy), arrived = dist <= stop;
-  const dir = Math.abs(dx) > 2 ? sgn(dx) : 0; // vertical-only legs never flip the cat
-  let wx = arrived ? 0 : (dx / dist) * speed, wy = arrived ? 0 : (dy / dist) * speed;
-  if (dir && !arrived && dir !== c.face) { // turn: stop, pause, instant flip
-    wx = wy = 0; c.turnWait += dt;
-    if (c.turnWait >= TURN_PAUSE && c.spd() < 20) { c.face = dir; c.turnWait = 0; }
+  const depth = g.desktop && g.sprites.backwalk?.anim && g.sprites.frontwalk?.anim, vert = depth && Math.abs(dy) > Math.abs(dx); // mostly up/down the screen: back or front view
+  const dir = !vert && Math.abs(dx) > 2 ? sgn(dx) : 0; // vertical-only legs never flip the cat
+  const acc = Math.max(WALK.accel, speed * 1.6); // fast runs (zoomies, 165) keep a snappy start
+  const v = speed * clamp((dist - stop) / (speed * WALK.slowT), WALK.minSpeed / speed, 1); // decelerate on approach
+  let wx = arrived ? 0 : (dx / dist) * v, wy = arrived ? 0 : (dy / dist) * v;
+  const ta = g.sprites.turn?.anim;
+  let turning = false;
+  if (dir && !arrived && dir !== c.face) { // turn: stop, then play the turn frames (or pause + instant flip without them)
+    if (Math.max(speed, c.spd()) >= 100) c.face = dir; // zoomies / chases: flip at once, no braking
+    else if (ta) {
+      wx = wy = 0; // turn frames run from facing right to facing left; a left-facing cat draws them mirrored
+      if (c.spd() < 20) { c.turnWait += dt; turning = true; if (c.turnWait >= ta.frames.length / ta.fps) { c.face = dir; c.turnWait = 0; turning = false; } }
+    } else { wx = wy = 0; c.turnWait += dt; if (c.turnWait >= TURN_PAUSE && c.spd() < 20) { c.face = dir; c.turnWait = 0; } }
   } else c.turnWait = 0;
-  c.vx = approach(c.vx, wx, 260 * dt); c.vy = approach(c.vy, wy, 260 * dt);
+  c.vx = approach(c.vx, wx, (Math.abs(wx) > Math.abs(c.vx) ? acc : WALK.brake) * dt); c.vy = approach(c.vy, wy, (Math.abs(wy) > Math.abs(c.vy) ? acc : WALK.brake) * dt); // ease in from rest, brake harder
   const sp = c.spd(), prev = Math.floor(c.phase);
   c.phase += sp * dt * 0.09;
   const fast = sp > 60, wk = g.sprites.walk;
   const run = g.sprites.run?.anim ? g.sprites.run : null;
-  if (c.pose === 'walk' || c.pose === 'run') c.stride += (sp * dt) / ((c.pose === 'run' ? run.w : wk.w) * c.ku * STRIDE); // distance-driven: feet do not slide
+  const back = c.pose === 'backwalk' || c.pose === 'frontwalk';
+  if (c.pose === 'walk' || c.pose === 'run' || back) c.stride += (sp * dt) / ((back ? g.sprites[c.pose].h * 0.7 : (c.pose === 'run' ? run.w : wk.w) * STRIDE) * c.ku); // distance-driven: feet do not slide (4-frame depth cycle: ~0.7 body heights)
   c.bobY = -Math.abs(Math.sin(c.phase * Math.PI)) * (fast ? 2.4 : 1.4) * (wk.frames || run ? 0.25 : 1);
+  if (back) c.bobY = (-1.5 / g.P) * Math.abs(Math.sin(2 * Math.PI * (c.stride - 0.125))); // body lifts on the passing frames, two steps per cycle
   if (fast && Math.floor(c.phase) !== prev) g.fx.dust(c.x - c.face * 8, c.y, 1);
   // hysteresis: no walk/sit/run flicker. Run frames are used for fast chases and zoomies.
-  c.pose = run && sp > (c.pose === 'run' ? 70 : 90) ? 'run' : sp > (c.pose === 'walk' || c.pose === 'run' ? 2.5 : 6) ? 'walk' : 'sit';
+  c.pose = run && sp > (c.pose === 'run' ? 70 : 90) ? 'run' : sp > (c.pose === 'walk' || c.pose === 'run' || back ? 2.5 : 6) ? 'walk' : 'sit';
+  if (c.pose === 'walk' && depth && Math.abs(dy) > Math.abs(dx) * (back ? 0.8 : 1.1)) c.pose = dy < 0 ? 'backwalk' : 'frontwalk'; // up the screen = moving away
+  if (c.pose === 'backwalk') c.lastBack = c.time;
+  if (turning) c.pose = 'turn';
   return arrived && sp < 5;
 }
 

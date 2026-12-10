@@ -23,7 +23,7 @@ export function onCatClick(g) {
   c.clicks = c.clicks.filter((t) => now - t < 1.6); c.clicks.push(now);
   c.idle = 0;
   if (c.state === 'sleep') return setState(g, 'grumpy');
-  if (c.state === 'scared' || c.state === 'annoyed' || c.state === 'grumpy' || c.state === 'hop') return;
+  if (c.state === 'scared' || c.state === 'annoyed' || c.state === 'grumpy' || c.state === 'hop' || c.state === 'climb') return;
   if (c.clicks.length >= 4 && c.cd.scared <= 0) { c.clicks.length = 0; return setState(g, 'scared'); }
   g.audio.meow();
   c.stats.mood = Math.min(100, c.stats.mood + 1);

@@ -7,6 +7,7 @@ const icons = require('./icons.cjs');
 
 // Packaged: the asar root. Dev (electron desktop/main.cjs): the project folder.
 const ROOT = app.isPackaged ? app.getAppPath() : path.resolve(__dirname, '..');
+const MAC = process.platform === 'darwin';
 const DEBUG = process.env.PIXELCAT_DEBUG === '1';
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png' };
 let win = null, tray = null, timers = [], lastTip = '', helperFailed = false;
@@ -19,7 +20,8 @@ if (DEBUG) app.commandLine.appendSwitch('remote-debugging-port', '9444');
 if (process.env.PIXELCAT_USER_DATA) app.setPath('userData', process.env.PIXELCAT_USER_DATA); // test runs beside an installed copy (own instance lock)
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  app.setAppUserModelId('com.pixelcat.desktop');
+  if (MAC) app.dock?.hide(); // pet, not an app: no Dock icon (package.json also sets LSUIElement)
+  else app.setAppUserModelId('com.pixelcat.desktop');
   app.on('second-instance', () => {});
   app.whenReady().then(start);
   app.on('window-all-closed', () => app.quit());
@@ -61,9 +63,9 @@ function buildMenu() {
     { label: 'Toggle laser', type: 'checkbox', checked: state.laser, click: () => send('laser') },
     { label: 'Reset yarn', click: () => send('yarn') },
     { label: 'Sound', type: 'checkbox', checked: state.sound, click: () => send('sound') },
-    { label: 'Quieter during calls', type: 'checkbox', checked: state.quiet, click: () => send('quiet') },
+    ...(MAC ? [] : [{ label: 'Quieter during calls', type: 'checkbox', checked: state.quiet, click: () => send('quiet') }]), // ponytail: mac v1 has no mic probe; upgrade: CoreAudio helper
     { label: 'Show stats', click: showStats },
-    { label: 'Start with Windows', type: 'checkbox', checked: login, click: (i) => {
+    { label: MAC ? 'Start at login' : 'Start with Windows', type: 'checkbox', checked: login, click: (i) => {
       app.setLoginItemSettings({ openAtLogin: i.checked, ...LOGIN });
     } },
     { label: 'About / Credits', click: showCredits },
@@ -75,7 +77,8 @@ function buildMenu() {
 }
 
 // Portable exe unpacks to a temp dir, so process.execPath would break the login item: use the real exe path.
-const LOGIN = app.isPackaged ? { path: process.env.PORTABLE_EXECUTABLE_FILE || process.execPath, args: [] } : { path: process.execPath, args: [path.join(__dirname, 'main.cjs')] };
+// macOS: the login item is the app bundle itself, no path/args.
+const LOGIN = MAC ? {} : app.isPackaged ? { path: process.env.PORTABLE_EXECUTABLE_FILE || process.execPath, args: [] } : { path: process.execPath, args: [path.join(__dirname, 'main.cjs')] };
 const statsText = () => 'Mood ' + Math.round(state.mood) + '  Energy ' + Math.round(state.energy) + '  Fed ' + Math.round(state.hunger);
 function showCredits() {
   let text = 'Credits file not found.';
@@ -96,6 +99,9 @@ async function start() {
       backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required',
     },
   });
+  // ponytail: macOS has no level between the desktop icons and normal windows (type 'desktop' sits BEHIND the icons). The window uses the normal level on
+  // every Space: above the icons, below an app window once that app is clicked, but above windows that were open before the cat started. Upgrade: native level helper.
+  if (MAC) { win.setVisibleOnAllWorkspaces(true); app.dock?.hide(); } // setVisibleOnAllWorkspaces can bring the Dock icon back
   win.setIgnoreMouseEvents(true, { forward: true });
   const wc = win.webContents;
   const clickThrough = () => { if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(true, { forward: true }); };
@@ -114,7 +120,9 @@ async function start() {
 
   // Tray icon: desktop/tray.png (32x32, made from sit.png).
   const iconPath = path.join(__dirname, 'tray.png');
-  tray = new Tray(fs.existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createFromPath(path.join(ROOT, 'assets', 'sprites', 'sit.png')).resize({ height: 32 })); // asar is read-only: never write here
+  let trayImg = fs.existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createFromPath(path.join(ROOT, 'assets', 'sprites', 'sit.png')).resize({ height: 32 }); // asar is read-only: never write here
+  if (MAC) trayImg = nativeImage.createFromBuffer(trayImg.resize({ height: 32 }).toPNG(), { scaleFactor: 2 }); // 16 pt tall, sharp on Retina; not a template image (the cat is colour, a template would turn it into a black blob)
+  tray = new Tray(trayImg);
   tray.setToolTip('Pixel Cat');
   buildMenu();
   const sendUpd = () => { try { if (win && !win.isDestroyed()) win.webContents.send('update', updater.state()); } catch { /* window closing */ } };

@@ -54,5 +54,75 @@
   "scared",
   "play"
  ],
- "walkFrames": 8
+ "walkFrames": 8,
+ "backwalk": {
+  "w": 166,
+  "h": 252,
+  "anchorX": 82,
+  "anchorY": 251,
+  "frames": 4
+ },
+ "frontwalk": {
+  "w": 156,
+  "h": 266,
+  "anchorX": 77,
+  "anchorY": 265,
+  "frames": 4
+ },
+ "backsit": {
+  "w": 154,
+  "h": 229,
+  "anchorX": 96,
+  "anchorY": 228,
+  "frames": 1
+ },
+ "turn": {
+  "w": 250,
+  "h": 239,
+  "anchorX": 171,
+  "anchorY": 238,
+  "frames": 4
+ },
+ "climb": {
+  "w": 174,
+  "h": 301,
+  "anchorX": 15,
+  "anchorY": 300,
+  "frames": 4
+ },
+ "climbreach": {
+  "w": 179,
+  "h": 283,
+  "anchorX": 99,
+  "anchorY": 282,
+  "frames": 1
+ },
+ "climbledge": {
+  "w": 220,
+  "h": 239,
+  "anchorX": 20,
+  "anchorY": 238,
+  "frames": 1
+ },
+ "jumpdown": {
+  "w": 240,
+  "h": 247,
+  "anchorX": 174,
+  "anchorY": 246,
+  "frames": 1
+ },
+ "land": {
+  "w": 234,
+  "h": 200,
+  "anchorX": 144,
+  "anchorY": 199,
+  "frames": 1
+ },
+ "jump": {
+  "w": 272,
+  "h": 240,
+  "anchorX": 128,
+  "anchorY": 239,
+  "frames": 4
+ }
 }

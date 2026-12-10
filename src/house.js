@@ -28,7 +28,7 @@ export function layoutHouse(g) {
   if (!old || old.W !== g.W || old.gy !== g.gy || old.P !== g.P || old.w !== w) pick = best; // first layout or screen change
   else if (hits(g.icons.map(iconBox), old.x0, old.by - h, w, h)) { if (best.x0 !== old.x0 || best.by !== old.by) pick = best; } // blocked: move
   else if (spotKey(g.W, best.x0, best.by, g.gy) < spotKey(g.W, old.x0, old.by, g.gy)
-    && !(c.inHouse || c.perch?.house || ['walk', 'enter', 'chore', 'hop'].includes(c.state))) pick = best; // nearer spot freed up
+    && !(c.inHouse || c.perch?.house || ['walk', 'enter', 'chore', 'hop', 'climb'].includes(c.state))) pick = best; // nearer spot freed up
   if (pick !== old) {
     const x0 = pick.x0, by = pick.by;
     g.house = { x0, y0: by - h, by, w, h, door: x0 + DOOR_X, free: pick.free, W: g.W, gy: g.gy, P: g.P };

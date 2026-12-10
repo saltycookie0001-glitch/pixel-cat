@@ -1,7 +1,7 @@
 // Multi-frame animations: loads assets/sprites/anim/{idle,care,play}.json + <pose>_<i>.png (all optional).
 // Missing poses fall back to the static sprites. Meta: { pose: { frames, fps, loop, eyeRect, headMoves, events: {name: frameIndex} } }
 const BASE = 'assets/sprites/anim/';
-const FRAGMENTS = ['idle', 'care', 'play'];
+const FRAGMENTS = ['idle', 'care', 'play', 'views', 'climb']; // views: backwalk frontwalk backsit turn; climb: climb climbreach climbledge jumpdown land
 const loadImg = (src) => new Promise((done) => {
   const img = new Image();
   img.onload = () => done(img);
@@ -34,7 +34,7 @@ export async function loadAnims(sprites, q = '') {
     const ev = {};
     for (const [k, v] of Object.entries(m.events || {})) if (Number.isInteger(v) && v >= 0 && v < m.frames) ev[k] = v;
     s.anim = {
-      frames: imgs, fps: m.fps, loop: m.loop !== false, headMoves: !!m.headMoves, events: ev,
+      frames: imgs, fps: m.fps, fade: Number.isFinite(m.fade) ? m.fade : 0, loop: m.loop !== false, headMoves: !!m.headMoves, events: ev,
       eyeRect: rect(m.eyeRect),
       eyeRects: Array.isArray(m.eyeRects) && m.eyeRects.length === m.frames ? m.eyeRects.map(rect) : null, // per-frame eye box when the head translates
       headOffsets: Array.isArray(m.headOffsets) && m.headOffsets.length === m.frames ? m.headOffsets.map((o) => (Array.isArray(o) && o.every(Number.isFinite) ? o : [0, 0])) : null,

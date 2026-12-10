@@ -15,6 +15,18 @@ Requires Windows 10 or 11, 64-bit.
 
 The app is not code-signed. Windows SmartScreen may show "Windows protected your PC". Click **More info**, then **Run anyway**.
 
+## macOS
+
+Version 1 for macOS is free and unsigned. Download `Pixel-Cat-<version>-mac.dmg` from the Releases page, open it and drag Pixel Cat to Applications. Intel and Apple Silicon both work.
+
+First launch of an unsigned app:
+
+1. Open Pixel Cat once. macOS blocks it. Open **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. (On macOS 14 and older, you can also right-click the app, choose **Open**, then **Open** again. macOS 15 and newer removed that shortcut.)
+2. If macOS says the app is "damaged", run `xattr -cr "/Applications/Pixel Cat.app"` in Terminal, then open it again.
+3. Allow the **Automation** prompt (Pixel Cat controls Finder). The cat uses it to read desktop icon positions so it can climb on them. If you refuse, the cat still roams but ignores icons. You can change this later in System Settings > Privacy & Security > Automation.
+
+The cat lives in the menu bar (no Dock icon). Missing in v1: Trash rummage, "Quieter during calls" (no microphone probe), and one-click updates: the menu shows "Download", which opens the release page. The cat sits above the icons but is only covered by app windows after you click them.
+
 ## Updates
 
 The tray menu shows the version and an update item. The installed build checks GitHub Releases 10 seconds after start, then every 6 hours. Choose **Update available** to download, then **Restart to update**. The portable build cannot replace itself: its menu item opens the download page. Version 1.0.0 has no updater, so install 1.1.0 by hand once.
@@ -46,6 +58,7 @@ bun run dev        # web version at http://localhost:5173
 bun run desktop    # desktop pet (Electron)
 bun run check      # syntax and import check (exit 0 = OK)
 bun run dist       # builds the portable exe and the installer into dist/
+bun run dist:mac   # on a Mac: dmg and zip (CI does this on every v* tag)
 ```
 
 Code is in `index.html`, `server.ts`, `src/` and `desktop/`. Sprites live in `assets/sprites/` (animation frames in `assets/sprites/anim/`). `tools/` holds the Python scripts that produced the sprites and the icon from `art/source-sheet.jpeg`.

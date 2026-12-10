@@ -17,6 +17,7 @@ const GLYPH_GAP = 28;
 // asar cannot be executed by PowerShell: package.json build.asarUnpack unpacks the script next to app.asar.
 const SCRIPT = path.join(__dirname, 'icons.ps1').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
 
+let mic = false, onMicCb = () => {};
 let child = null, raw = null, emit = () => {}, onZ = () => {}, onFail = () => {}, hwnd = 0n, stopped = false, fails = 0, zSeen = false, zTimer = null;
 
 // Helper stderr and errors go to <userData>/icons-helper.log (truncated at 64 KB).
@@ -54,6 +55,7 @@ function spawnProbe() {
   child.on('error', (e) => { log('helper error: ' + e.message); child = null; fail(); });
   child.on('exit', (code) => {
     child = null; log('helper exit ' + code);
+    if (mic) { mic = false; onMicCb(false); } // the helper is gone: never stay ducked
     if (stopped) return;
     if (++fails <= 3) setTimeout(spawnProbe, 30000);
     else onFail(true); // ponytail: gives up after 3 crashes; upgrade: back-off and retry
@@ -67,7 +69,8 @@ function spawnProbe() {
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
       try {
         const j = JSON.parse(line); fails = 0;
-        if (j.z) { zSeen = true; clearTimeout(zTimer); onFail(false); onZ(); }
+        if (typeof j.mic === 'boolean') { mic = j.mic; onMicCb(mic); }
+        else if (j.z) { zSeen = true; clearTimeout(zTimer); onFail(false); onZ(); }
         else { if (j.error) log('probe error: ' + j.error); raw = j; emit(convert(raw)); }
       } catch { /* partial or garbled line: wait for the next pass */ }
     }
@@ -78,6 +81,8 @@ module.exports = {
   // handle: win.getNativeWindowHandle() (pet window). zReady fires once the window sits at the bottom, so it can be shown without ever flashing over apps.
   // failed(true) when the helper cannot run (never shown above apps instead), failed(false) if it recovers.
   start(cb, handle, zReady, failed) { emit = cb; onZ = zReady; onFail = failed; zTimer = setTimeout(fail, Z_WAIT_MS); hwnd = handle.length >= 8 ? handle.readBigUInt64LE(0) : BigInt(handle.readUInt32LE(0)); spawnProbe(); },
+  onMic(cb) { onMicCb = cb; },
+  sendMic() { onMicCb(mic); },
   refresh() { if (raw) emit(convert(raw)); }, // display changed: re-convert now, the next pass brings fresh positions
   last() { return convert(raw); },
   stop() { stopped = true; clearTimeout(zTimer); child?.kill(); },

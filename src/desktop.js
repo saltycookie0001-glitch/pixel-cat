@@ -1,5 +1,6 @@
 // Desktop-pet glue (Electron preload bridge): tray commands, cursor polling, click-through toggling, desktop icons.
 import { setIcons } from './roam.js';
+import { cloudHit, setUpdate } from './cloud.js';
 
 export function setupDesktop(g, api) {
   const dp = window.desktopPet;
@@ -11,7 +12,7 @@ export function setupDesktop(g, api) {
   };
   const hit = (p) => g.cat.hitPixel(g.sprites, g.P, g.cat.y, p.x, p.y) ||
     Math.hypot(p.x - g.ball.x, p.y - g.ball.y) <= g.ball.r + 4 ||
-    !!(g.bowl && Math.abs(p.x - g.bowl.x) <= 9 && p.y >= g.gy - 11 && p.y <= g.gy + 2);
+    !!cloudHit(g, p) || !!(g.bowl && Math.abs(p.x - g.bowl.x) <= 9 && p.y >= g.gy - 11 && p.y <= g.gy + 2);
   const evaluate = () => {
     if (!cur) return;
     const inWin = cur.y >= 0 && cur.y <= g.H / g.cssU && cur.x >= 0;
@@ -33,8 +34,10 @@ export function setupDesktop(g, api) {
   window.addEventListener('pointercancel', up, true);
 
   dp.onIcons((list) => setIcons(g, list));
+  dp.onUpdate((u) => setUpdate(g, u));
+  dp.onMic((on) => api.sound.setCall(on));
   dp.onCommand((name) => { if (Object.hasOwn(api.commands, name)) api.commands[name](); });
-  setInterval(() => dp.sendState({ ...api.stats, sound: api.sound.on, laser: g.laser.on }), 1500);
+  setInterval(() => dp.sendState({ ...api.stats, sound: api.sound.on, quiet: api.sound.quiet, laser: g.laser.on }), 1500);
   // Re-check hit state while the cat moves under a still cursor.
   setInterval(evaluate, 100);
 }

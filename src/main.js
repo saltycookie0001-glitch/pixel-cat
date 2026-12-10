@@ -6,6 +6,7 @@ import { setupDesktop } from './desktop.js';
 import { Cat } from './cat.js';
 import { Particles } from './particles.js';
 import { Sound } from './audio.js';
+import { initCloud, updateCloud, drawCloud, cloudHit, cloudClick } from './cloud.js';
 import { makeBall, stepBall } from './physics.js';
 import { drawBall, drawBowl, drawLaser, drawJunk } from './props.js';
 import { updateCat, driftStats, isActive, setState, addStates } from './behaviors.js';
@@ -33,6 +34,7 @@ const traits = saved.traits || newTraits(); // personality is rolled once and pe
 if (saved.t) driftStats(stats, false, false, Math.min((Date.now() - saved.t) / 1000, 3600) * 0.25);
 
 const sound = new Sound();
+sound.quiet = saved.quiet;
 const sprites = makeSprites();
 addStates(ROAM); addStates(HOUSE); // desktop-only states: hop, rummage, enter, chore
 const g = {
@@ -54,7 +56,8 @@ const ui = createUI({
 
 function setSound(on) { soundPref = on; sound.setEnabled(on); ui.setSound(on); persist(); }
 function gesture() { g.lastTouch = g.time; sound.unlock(); if (soundPref === null) setSound(true); } // first gesture enables sound unless user chose
-function persist() { save(stats, soundPref, traits); }
+let dismissed = saved.dismissed;
+function persist() { save(stats, soundPref, traits, sound.quiet, dismissed); }
 
 function toast(m, important) { ui.toast(m); if (desktop && important) window.desktopPet.notify(m); }
 function feed() {
@@ -122,9 +125,10 @@ resetYarn();
 g.ball.x = g.W * 0.75;
 
 if (desktop) loadHouse(g);
-bindInput(canvas, g, { gesture, catClick: () => onCatClick(g) });
+if (desktop) initCloud(g, { dismissed, act: (a) => window.desktopPet.updateAction(a), onDismiss: (v) => { dismissed = v; persist(); } });
+bindInput(canvas, g, { gesture, catClick: () => onCatClick(g), cloudHit: (p) => cloudHit(g, p), cloudClick: (w) => cloudClick(g, w) });
 if (desktop) {
-  setupDesktop(g, { stats, sound, commands: { feed() { gesture(); feed(); }, laser: toggleLaser, yarn: resetYarn, sound() { gesture(); setSound(!sound.on); } } });
+  setupDesktop(g, { stats, sound, commands: { quiet() { sound.setQuiet(!sound.quiet); persist(); }, feed() { gesture(); feed(); }, laser: toggleLaser, yarn: resetYarn, sound() { gesture(); setSound(!sound.on); } } });
 }
 
 // ---- update ----
@@ -135,6 +139,7 @@ function step(dt) {
   g.petting = g.overCat && g.stroke > 6 && !g.ball.drag;
   if (g.petting) g.lastTouch = g.time;
   updateCat(g, dt);
+  if (desktop) updateCloud(g, dt);
   blinker.update(g, dt);
   stepBall(g.ball, dt, { W: g.W, ground: g.gy + g.groundOff });
   g.fx.update(dt);
@@ -156,6 +161,7 @@ function render(t) {
   g.scene.draw(ctx);
   g.scene.drawMotes(ctx, t);
   drawHouse(ctx, P, g);
+  drawCloud(ctx, P, g);
   if (g.bowl) drawBowl(ctx, P, g.bowl.x, g.gy + (desktop ? 0 : 6), g.bowl.food);
   if (g.junk) drawJunk(ctx, P, g.junk);
   g.cat.draw(ctx, P, sprites, g.cat.y, t);
@@ -190,7 +196,7 @@ setState(g, 'sit');
 requestAnimationFrame(frame);
 canvas.classList.add('ready');
 
-document.addEventListener('visibilitychange', () => { if (document.hidden) persist(); });
+document.addEventListener('visibilitychange', () => { sound.setHidden(document.hidden); if (document.hidden) persist(); });
 window.addEventListener('pagehide', persist);
 
 // Load sprites; retry a few times so art that lands late is picked up without a manual reload.

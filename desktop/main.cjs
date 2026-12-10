@@ -10,7 +10,7 @@ const ROOT = app.isPackaged ? app.getAppPath() : path.resolve(__dirname, '..');
 const DEBUG = process.env.PIXELCAT_DEBUG === '1';
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png' };
 let win = null, tray = null, timers = [], lastTip = '', helperFailed = false;
-let state = { mood: 0, energy: 0, hunger: 0, sound: false, laser: false };
+let state = { mood: 0, energy: 0, hunger: 0, sound: false, quiet: true, laser: false };
 
 // Custom scheme gives a stable origin (pixelcat://app) so localStorage survives restarts (an http port would change).
 protocol.registerSchemesAsPrivileged([{ scheme: 'pixelcat', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
@@ -61,6 +61,7 @@ function buildMenu() {
     { label: 'Toggle laser', type: 'checkbox', checked: state.laser, click: () => send('laser') },
     { label: 'Reset yarn', click: () => send('yarn') },
     { label: 'Sound', type: 'checkbox', checked: state.sound, click: () => send('sound') },
+    { label: 'Quieter during calls', type: 'checkbox', checked: state.quiet, click: () => send('quiet') },
     { label: 'Show stats', click: showStats },
     { label: 'Start with Windows', type: 'checkbox', checked: login, click: (i) => {
       app.setLoginItemSettings({ openAtLogin: i.checked, ...LOGIN });
@@ -116,7 +117,8 @@ async function start() {
   tray = new Tray(fs.existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createFromPath(path.join(ROOT, 'assets', 'sprites', 'sit.png')).resize({ height: 32 })); // asar is read-only: never write here
   tray.setToolTip('Pixel Cat');
   buildMenu();
-  updater.init(buildMenu);
+  const sendUpd = () => { try { if (win && !win.isDestroyed()) win.webContents.send('update', updater.state()); } catch { /* window closing */ } };
+  updater.init(() => { buildMenu(); sendUpd(); });
   tray.on('click', showStats);
 
   // ponytail: IPC payloads are validated by hand (3 channels); switch to a schema (zod) if the surface grows.
@@ -126,8 +128,8 @@ async function start() {
   });
   ipcMain.on('state', (_e, s) => {
     if (!s || ![s.mood, s.energy, s.hunger].every(Number.isFinite)) return;
-    const changed = state.sound !== !!s.sound || state.laser !== !!s.laser;
-    state = { mood: s.mood, energy: s.energy, hunger: s.hunger, sound: !!s.sound, laser: !!s.laser };
+    const changed = state.sound !== !!s.sound || state.quiet !== (s.quiet !== false) || state.laser !== !!s.laser;
+    state = { mood: s.mood, energy: s.energy, hunger: s.hunger, sound: !!s.sound, quiet: s.quiet !== false, laser: !!s.laser };
     const tip = 'Pixel Cat: ' + statsText();
     if (tip !== lastTip) { lastTip = tip; tray.setToolTip(tip); }
     if (changed) buildMenu();
@@ -151,7 +153,9 @@ async function start() {
 
   // Desktop icons (platforms, Recycle Bin): the probe refreshes every few seconds; the page also gets the last list after a (re)load.
   const sendIcons = (list) => { if (win && !win.isDestroyed()) win.webContents.send('icons', list); };
-  wc.on('did-finish-load', () => sendIcons(icons.last()));
+  wc.on('did-finish-load', () => { sendIcons(icons.last()); icons.sendMic(); sendUpd(); });
+  ipcMain.on('update-action', (e, a) => { if (win && !win.isDestroyed() && e.sender === win.webContents && (a === 'download' || a === 'install')) updater.act(a); });
+  icons.onMic((on) => { if (win && !win.isDestroyed()) win.webContents.send('mic', on); });
   icons.start(sendIcons, win.getNativeWindowHandle(), () => { zReady = true; tryShow(); }, (failed) => {
     if (failed === helperFailed) return;
     helperFailed = failed; buildMenu();

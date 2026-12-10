@@ -3,7 +3,7 @@
 import { rand } from './util.js';
 
 export class Sound {
-  constructor() { this.ctx = null; this.on = false; this.purrWant = false; this.p = null; this.lastThud = 0; }
+  constructor() { this.ctx = null; this.on = false; this.hidden = false; this.call = false; this.quiet = true; this.callTimer = 0; this.purrWant = false; this.p = null; this.lastThud = 0; this.voice = null; }
 
   unlock() {
     if (!this.ctx) {
@@ -11,7 +11,7 @@ export class Sound {
       if (!AC) return false;
       this.ctx = new AC();
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.on ? 0.6 : 0;
+      this.master.gain.value = this._vol();
       this.master.connect(this.ctx.destination);
       const n = this.ctx.sampleRate * 2, buf = this.ctx.createBuffer(1, n, this.ctx.sampleRate);
       const d = buf.getChannelData(0);
@@ -26,8 +26,26 @@ export class Sound {
   setEnabled(v) {
     this.on = v;
     if (v) this.unlock();
-    if (this.master) this.master.gain.setTargetAtTime(v ? 0.6 : 0, this.ctx.currentTime, 0.05);
+    this._ramp(0.05);
     this._purr(v && this.purrWant);
+    if (!v) this._cut(0.03);
+  }
+
+  _vol() { return this.on ? (this.call && this.quiet ? 0.12 : 0.6) : 0; } // 20% of 0.6 while the owner is on a call
+  _ramp(tc) { if (this.master) this.master.gain.setTargetAtTime(this._vol(), this.ctx.currentTime, tc); this.volTarget = this._vol(); }
+
+  // Microphone in use (a call): fade down at once, fade back 5 s after the mic is free (no flapping).
+  setCall(c) {
+    clearTimeout(this.callTimer);
+    if (c) { this.call = true; this._ramp(0.4); } else if (this.call) this.callTimer = setTimeout(() => { this.call = false; this._ramp(0.8); }, 5000);
+  }
+  setQuiet(q) { this.quiet = q; this._ramp(0.4); }
+
+  // Window hidden (tray, minimized): silence the purr and any meow at once.
+  setHidden(h) {
+    this.hidden = h;
+    this._purr(this.on && this.purrWant);
+    if (h) this._cut(0.03);
   }
 
   setPurr(want) {
@@ -36,9 +54,11 @@ export class Sound {
     this._purr(this.on && want);
   }
 
+  // One purr graph for the whole session: it only fades in and out, so a quick pet / stop / pet never stacks two purrs.
   _purr(on) {
     const c = this.ctx;
     if (!c) return;
+    on = on && !this.hidden;
     if (on && !this.p) {
       const src = c.createBufferSource(); src.buffer = this.noise; src.loop = true;
       const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 240;
@@ -50,16 +70,30 @@ export class Sound {
       const out = c.createGain(); out.gain.value = 0;
       src.connect(lp); lp.connect(am); sub.connect(am); am.connect(out); out.connect(this.master);
       src.start(); lfo.start(); sub.start();
-      out.gain.setTargetAtTime(1.5, c.currentTime, 0.3);
       this.p = { src, lfo, sub, out };
-    } else if (!on && this.p) {
-      const p = this.p; this.p = null;
-      p.out.gain.setTargetAtTime(0, c.currentTime, 0.15);
-      setTimeout(() => { try { p.src.stop(); p.lfo.stop(); p.sub.stop(); } catch { /* already stopped */ } }, 900);
     }
+    if (this.p) this.p.out.gain.setTargetAtTime(on ? 1.5 : 0, c.currentTime, on ? 0.3 : 0.08);
   }
 
-  _ok() { return this.on && this.ctx; }
+  // Voice channel: the cat has one voice. A new meow or hiss is dropped while one plays (plus a short gap after it);
+  // force=true (hiss, angry meow) cuts the current voice with a 30 ms fade instead.
+  _takeVoice(dur, force) {
+    const t = this.ctx.currentTime, v = this.voice;
+    if (v && t < v.end + 0.12) { if (!force) return false; this._cut(0.03); }
+    this.voice = { end: t + dur, gain: null, src: null };
+    return true;
+  }
+
+  _cut(fade) {
+    const v = this.voice, c = this.ctx;
+    this.voice = null;
+    if (!v || !v.src) return;
+    const t = c.currentTime;
+    v.gain.gain.cancelScheduledValues(t); v.gain.gain.setValueAtTime(v.gain.gain.value, t); v.gain.gain.linearRampToValueAtTime(0, t + fade);
+    try { v.src.stop(t + fade + 0.01); } catch { /* already stopped */ }
+  }
+
+  _ok() { return this.on && this.ctx && !this.hidden; }
 
   // Real cat recordings (assets/sounds, see CREDITS.txt). Decoded once after the first user gesture.
   async _load() {
@@ -83,15 +117,18 @@ export class Sound {
     pool = pool.filter((n) => this.clips[n]);
     if (pool.length > 1) pool = pool.filter((n) => n !== this.lastMeow);
     if (!pool.length) return;
-    const name = pool[Math.floor(Math.random() * pool.length)]; this.lastMeow = name;
+    const name = pool[Math.floor(Math.random() * pool.length)];
     const c = this.ctx, s = c.createBufferSource(), g = c.createGain();
     s.buffer = this.clips[name];
     s.playbackRate.value = (kind === 'angry' ? rand(0.78, 0.86) : rand(0.92, 1.08));
+    if (!this._takeVoice(s.buffer.duration / s.playbackRate.value, kind === 'angry')) return;
+    this.lastMeow = name;
     g.gain.value = rand(0.85, 1) * (kind === 'soft' ? 0.55 : 1);
     s.connect(g); g.connect(this.master); s.start();
+    this.voice.src = s; this.voice.gain = g;
   }
 
-  _burst(freq, dur, gain, type = 'highpass') {
+  _burst(freq, dur, gain, type = 'highpass', voice = false) {
     const c = this.ctx, t = c.currentTime;
     const s = c.createBufferSource(); s.buffer = this.noise;
     const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq;
@@ -99,9 +136,10 @@ export class Sound {
     g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     s.connect(f); f.connect(g); g.connect(this.master);
     s.start(t, Math.random()); s.stop(t + dur + 0.02);
+    if (voice) { this.voice.src = s; this.voice.gain = g; }
   }
 
-  hiss() { if (this._ok()) this._burst(3500, 0.45, 0.35); }
+  hiss() { if (this._ok() && this._takeVoice(0.47, true)) this._burst(3500, 0.45, 0.35, 'highpass', true); }
   munch() { if (this._ok()) this._burst(900, 0.08, 0.25, 'bandpass'); }
   tick() { if (this._ok()) this.blip(900, 0.04, 0.12); }
 

@@ -158,10 +158,42 @@ public static class DI {
 '@
 Add-Type -TypeDefinition $src
 [DI]::Init()
+# Microphone in use = some app has LastUsedTimeStart set and LastUsedTimeStop 0 (Windows privacy consent store). Fails soft: missing key = false.
+function Test-Mic {
+  $stale = [DateTime]::UtcNow.AddHours(-12).ToFileTimeUtc() # a crashed app can leave Stop=0 forever: ignore starts older than 12 h
+  $root = $null; $np = $null
+  try {
+    $root = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone')
+    if (-not $root) { return $false }
+    $np = $root.OpenSubKey('NonPackaged')
+    $parents = @($root, $np)
+    foreach ($p in $parents) {
+      if (-not $p) { continue }
+      $names = $p.GetSubKeyNames()
+      if ($p -eq $root) { $names = $names | Where-Object { $_ -ne 'NonPackaged' } }
+      foreach ($n in $names) {
+        $k = $null
+        try {
+          if ($n -match 'Pixel.?Cat') { continue }
+          $k = $p.OpenSubKey($n)
+          if (-not $k) { continue }
+          $st = [int64]$k.GetValue('LastUsedTimeStart', 0)
+          if ($st -gt $stale -and [int64]$k.GetValue('LastUsedTimeStop', 0) -eq 0) { return $true }
+        } catch { } finally { if ($k) { $k.Close() } }
+      }
+    }
+  } catch { } finally { if ($np) { $np.Close() }; if ($root) { $root.Close() } }
+  return $false
+}
+$micLast = $null
 $tick = 0; $zok = $false; $probeEvery = [Math]::Max(1, $Loop * 2) # one tick = 0.5 s
 while ($true) {
   if ($Hwnd -ne 0) {
     try { if ([DI]::Z([IntPtr]$Hwnd) -and -not $zok) { $zok = $true; [Console]::Out.WriteLine('{"z":true}') } } catch { }
+  }
+  if ($tick % 4 -eq 0) { # every 2 s; reported on change only
+    $m = Test-Mic
+    if ($m -ne $micLast) { $micLast = $m; [Console]::Out.WriteLine('{"mic":' + $(if ($m) { 'true' } else { 'false' }) + '}') }
   }
   if ($tick % $probeEvery -eq 0) {
     try { [Console]::Out.WriteLine([DI]::Run()) }

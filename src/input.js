@@ -19,7 +19,9 @@ export function bindInput(canvas, g, api) {
   canvas.addEventListener('pointerdown', (e) => {
     api.gesture();
     const p = toWorld(e); g.pointer = p; g.pointerT = g.time; last = p; moveLaser(p);
-    if (hitBall(p, e.pointerType === 'touch')) { down = { id: e.pointerId, kind: 'ball' }; grab(g.ball, p.x, p.y, performance.now() / 1000); canvas.style.cursor = 'grabbing'; }
+    const ch = api.cloudHit?.(p);
+    if (ch) down = { id: e.pointerId, kind: 'cloud', which: ch };
+    else if (hitBall(p, e.pointerType === 'touch')) { down = { id: e.pointerId, kind: 'ball' }; grab(g.ball, p.x, p.y, performance.now() / 1000); canvas.style.cursor = 'grabbing'; }
     else if (hitCat(p)) down = { id: e.pointerId, kind: 'cat', cx: e.clientX, cy: e.clientY, t: performance.now(), moved: 0 };
     if (down) canvas.setPointerCapture(e.pointerId);
   });
@@ -37,6 +39,7 @@ export function bindInput(canvas, g, api) {
   const up = (e, cancel) => {
     if (!down || down.id !== e.pointerId) return;
     if (down.kind === 'ball') { release(g.ball, performance.now() / 1000); g.cat.cd.ball = 0; canvas.style.cursor = 'grab'; }
+    else if (down.kind === 'cloud') { if (!cancel && api.cloudHit(last)) api.cloudClick(down.which); }
     else if (!cancel && down.moved < 10 && performance.now() - down.t < 500) api.catClick();
     down = null;
   };

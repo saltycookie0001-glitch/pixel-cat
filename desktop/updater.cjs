@@ -11,7 +11,7 @@ const DEV_TEST = !app.isPackaged && process.env.PIXELCAT_DEV_UPDATE === '1';
 // phase: disabled | idle | checking | latest | available | downloading | ready | error
 let s = { phase: 'idle', version: '', pct: 0 }, onChange = () => {}, au = null, notified = '', avail = ''; // avail: version found by a check, kept across failed silent rechecks
 const log = (...a) => console.log('[updater]', ...a);
-function set(next) { s = { ...s, ...next }; log(s.phase, s.version, s.phase === 'downloading' ? s.pct + '%' : ''); onChange(); }
+function set(next) { s = { ...s, err: false, ...next }; log(s.phase, s.version, s.phase === 'downloading' ? s.pct + '%' : ''); onChange(); }
 
 // Dotted numeric compare (1.10.0 > 1.9.0). Prerelease tags are ignored: only stable releases are offered.
 const parse = (v) => String(v).replace(/^v/, '').split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
@@ -38,7 +38,15 @@ async function checkPortable() {
 
 // Silent checks fail quietly (keep a known update, else idle); a manual check or a download shows the error.
 let manualCheck = false;
-function fail(e) { log('check failed:', e && e.message ? e.message : e); set(manualCheck ? { phase: 'error' } : avail ? { phase: 'available', version: avail } : { phase: 'idle' }); }
+function fail(e) {
+  log('check failed:', e && e.message ? e.message : e);
+  if (s.err) return; // electron-updater reports a failed download twice (event + rejected promise)
+  if (s.phase === 'downloading' && avail) { // failed download: back to "available", the cloud says "try again later" for 5 s
+    set({ phase: 'available', version: avail, err: true });
+    setTimeout(() => { if (s.err) set({}); }, 5000).unref?.();
+    return;
+  }
+  set(manualCheck ? { phase: 'error' } : avail ? { phase: 'available', version: avail } : { phase: 'idle' }); }
 
 function setupInstalled() {
   ({ autoUpdater: au } = require('electron-updater'));
@@ -103,4 +111,10 @@ function menuItems() {
   return items;
 }
 
-module.exports = { init, menuItems, checkNow: () => check(true), newer };
+// Update cloud actions (the only two the renderer can request). Portable: the cloud opens the release page.
+function act(name) {
+  if (name === 'download' && s.phase === 'available') { if (PORTABLE) shell.openExternal(RELEASES_URL); else download(); }
+  else if (name === 'install' && s.phase === 'ready' && au) au.quitAndInstall(true, true);
+}
+
+module.exports = { init, menuItems, act, state: () => ({ phase: s.phase, version: s.version, pct: s.pct, portable: PORTABLE, err: s.err === true }), checkNow: () => check(true), newer };

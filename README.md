@@ -19,6 +19,8 @@ The app is not code-signed. Windows SmartScreen may show "Windows protected your
 
 The tray menu shows the version and an update item. The installed build checks GitHub Releases 10 seconds after start, then every 6 hours. Choose **Update available** to download, then **Restart to update**. The portable build cannot replace itself: its menu item opens the download page. Version 1.0.0 has no updater, so install 1.1.0 by hand once.
 
+An **update cloud** floats above the cat house when an update is found: click it to download, then click again to restart (portable build: it opens the download page). The small x hides it until a newer version appears. The tray has "Quieter during calls": the cat's sound drops to 20% while a call uses the microphone.
+
 ## Features and controls
 
 - The cat has needs (energy, hunger, mood) and a personality that is rolled once and saved. It picks what to do from those, the time of day and what it did recently.

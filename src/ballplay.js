@@ -33,9 +33,8 @@ export function ballNotice(g, c) {
 // Apply the ball impulse. kind: tap (mostly) | swat (occasional) | pounce. Returns false when the paw misses.
 export function strike(g, c, kind) {
   const b = g.ball, dir = c.face, o = kind === 'pounce' ? null : contact(g, c), paw = c.x + (o ?? dir * strikeDist(g));
-  if (Math.abs(b.x - paw) > 14 || b.y < g.gy + g.groundOff - b.r - 14) return false;
+  if (b.drag || Math.abs(b.x - paw) > 14 || b.y < g.gy + g.groundOff - b.r - 14) return false;
   const v = kind === 'swat' ? rand(110, 200) : kind === 'pounce' ? rand(45, 120) : rand(22, 60);
-  b.drag = false;
   b.vx = b.vx * 0.3 + dir * v;
   b.vy = kind === 'swat' ? -rand(30, 90) : 0; // taps roll; swats pop up a little. Spin follows from vx (rot += vx*dt/r).
   g.fx.emit('star', b.x - 1, b.y - 7, { life: 0.35 });

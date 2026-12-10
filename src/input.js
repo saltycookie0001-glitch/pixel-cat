@@ -13,7 +13,7 @@ export function bindInput(canvas, g, api) {
     const b = g.cat.box(g.sprites, g.gy), padX = (b.r - b.l) * 0.12;
     return p.x > b.l + padX && p.x < b.r - padX && p.y > b.t + 2 && p.y < b.b;
   };
-  const hitBall = (p, touch) => Math.hypot(p.x - g.ball.x, p.y - g.ball.y) <= g.ball.r + (touch ? 9 : 4);
+  const hitBall = (p, touch) => Math.hypot(p.x - g.ball.x, p.y - g.ball.y) <= g.ball.r + (touch ? 10 : 7);
   const moveLaser = (p) => { if (g.laser.on) { g.laser.x = p.x; g.laser.y = p.y; g.laser.vis = true; } };
 
   canvas.addEventListener('pointerdown', (e) => {

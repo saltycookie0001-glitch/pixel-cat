@@ -74,7 +74,7 @@ export function updateCloud(g, dt) {
   }
 }
 
-const XC = (b) => ({ x: b.x + b.w * 0.74, y: b.y + b.h * 0.3 }); // centre of the x button (in the right bump of the cloud), world units
+const XC = (b) => ({ x: b.x + b.w * 0.82, y: b.y + b.h * 0.27 }); // centre of the x button (upper right of the cloud, clear of the text), world units
 export function cloudHit(g, p) {
   const b = g.cloud?.box;
   if (!b || !g.cloud.opaque(Math.floor(p.x - b.x), Math.floor(p.y - b.y))) return null;

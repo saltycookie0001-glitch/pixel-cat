@@ -67,6 +67,17 @@ export function drawHouse(ctx, P, g) {
   if (g.house && g.houseCv) ctx.drawImage(g.houseCv, g.house.x0 * P, Math.round(g.house.by * P) - g.house.h * P);
 }
 
+// A ball that rests in the house footprint rolls out to the nearer side with room (the house is drawn under it and the roof does not stop it).
+export function nudgeBall(g) {
+  const H = g.house, b = g.ball;
+  if (!H || b.drag || b.y < g.gy + g.groundOff - b.r - 1 || b.x <= H.x0 - b.r || b.x >= H.x0 + H.w + b.r) { b.nudge = 0; return; }
+  if (!b.nudge) { // pick the side once per rest (no ping-pong); neither side has room: left, away from the screen edge
+    const left = H.x0 - b.r * 2 >= 0, right = H.x0 + H.w + b.r * 2 <= g.W;
+    b.nudge = right && (!left || b.x >= H.x0 + H.w / 2) ? 1 : -1;
+  }
+  b.vx = b.nudge * 45;
+}
+
 export const houseWindow = (g) => ({ x: g.house.x0 + WINDOW[0], y: g.house.y0 + WINDOW[1] });
 export function exitHouse(g, c) { c.inHouse = false; c.x = g.house.door; c.y = g.house.by; } // come out at the door
 

@@ -11,7 +11,7 @@ import { makeBall, stepBall } from './physics.js';
 import { drawBall, drawBowl, drawLaser, drawJunk } from './props.js';
 import { updateCat, driftStats, isActive, setState, addStates } from './behaviors.js';
 import { ROAM, setIcons, climb, rummage } from './roam.js';
-import { HOUSE, loadHouse, layoutHouse, drawHouse, goHome, goRoof, goBowl, goPost } from './house.js';
+import { HOUSE, loadHouse, layoutHouse, drawHouse, nudgeBall, goHome, goRoof, goBowl, goPost } from './house.js';
 import { onCatClick } from './reactions.js';
 import { bindInput } from './input.js';
 import { createUI } from './ui.js';
@@ -141,6 +141,7 @@ function step(dt) {
   updateCat(g, dt);
   if (desktop) updateCloud(g, dt);
   blinker.update(g, dt);
+  if (desktop) nudgeBall(g);
   stepBall(g.ball, dt, { W: g.W, ground: g.gy + g.groundOff });
   g.fx.update(dt);
   if (g.junk && (g.junk.age += dt) > 25) g.junk = null;

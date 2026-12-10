@@ -11,16 +11,16 @@ export function setupDesktop(g, api) {
     if (!v) g.overCat = false;
   };
   const hit = (p) => g.cat.hitPixel(g.sprites, g.P, g.cat.y, p.x, p.y) ||
-    Math.hypot(p.x - g.ball.x, p.y - g.ball.y) <= g.ball.r + 4 ||
+    Math.hypot(p.x - g.ball.x, p.y - g.ball.y) <= g.ball.r + 7 ||
     !!cloudHit(g, p) || !!(g.bowl && Math.abs(p.x - g.bowl.x) <= 9 && p.y >= g.gy - 11 && p.y <= g.gy + 2);
   const evaluate = () => {
-    if (!cur) return;
+    if (!cur) { if (!down && !g.ball.drag) set(false); return; }
     const inWin = cur.y >= 0 && cur.y <= g.H / g.cssU && cur.x >= 0;
     if (!down && !g.ball.drag) set(inWin && hit({ x: cur.x * g.cssU, y: cur.y * g.cssU }));
   };
 
   dp.onCursor((c) => {
-    if (!c) { cur = null; set(false); return; }
+    if (!c) { cur = null; if (!down && !g.ball.drag) set(false); return; }
     const { x, y } = c;
     cur = { x, y };
     const p = { x: x * g.cssU, y: y * g.cssU };
@@ -32,6 +32,9 @@ export function setupDesktop(g, api) {
   const up = () => { down = false; evaluate(); };
   window.addEventListener('pointerup', up, true);
   window.addEventListener('pointercancel', up, true);
+  window.addEventListener('lostpointercapture', up, true); // pointerup can be missed (released outside, focus loss): never stay stuck interactive
+  window.addEventListener('blur', up);
+  window.addEventListener('pointermove', (e) => { if (down && e.buttons === 0) up(); }, true);
 
   dp.onIcons((list) => setIcons(g, list));
   dp.onUpdate((u) => setUpdate(g, u));

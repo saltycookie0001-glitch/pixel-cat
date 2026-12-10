@@ -1,6 +1,7 @@
 # Pixel Cat desktop-icon probe. Reads icon cells of the desktop through the shell COM path
 # (IShellWindows -> IShellBrowser -> IShellView -> IFolderView). Prints one JSON line per pass. Read-only.
-# With -Hwnd it also keeps the pet window at the very bottom of the z-order, directly above the desktop window (icons), twice a second.
+# With -Hwnd it also keeps the pet window at the very bottom of the z-order, directly above the desktop window (icons), ten times a second
+# (while the cat rides a window - "ride <hwnd>" on stdin - directly above that window). Every pass also reports the foreground (or ridden) top-level window: "win".
 # Usage: powershell -NoProfile -STA -File icons.ps1 [-Loop <seconds>] [-ParentPid <pid>] [-Hwnd <pet window handle>]
 param([int]$Loop = 0, [int]$ParentPid = 0, [long]$Hwnd = 0)
 $ErrorActionPreference = 'Stop'
@@ -10,6 +11,8 @@ using System.Runtime.InteropServices;
 using System.Text;
 
 [StructLayout(LayoutKind.Sequential)] public struct PT { public int x, y; }
+[StructLayout(LayoutKind.Sequential)] public struct RC { public int l, t, r, b; }
+[StructLayout(LayoutKind.Sequential)] public struct MI { public int size; public RC mon, work; public uint flags; }
 [StructLayout(LayoutKind.Explicit, Size = 272)] public struct STRRET { [FieldOffset(0)] public uint uType; [FieldOffset(8)] public IntPtr p; }
 
 [ComImport, Guid("85CB6900-4D95-11CF-960C-0080C7F4EE85"), InterfaceType(ComInterfaceType.InterfaceIsDual)]
@@ -81,6 +84,16 @@ public static class DI {
   [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RC r);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder b, int n);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
+  [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m, ref MI i);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out RC r, int n);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int n);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
   [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] static extern int StrRetToBuf(ref STRRET s, IntPtr pidl, StringBuilder b, int n);
   [DllImport("ole32.dll")] static extern void CoTaskMemFree(IntPtr p);
@@ -111,11 +124,49 @@ public static class DI {
     return v;
   }
 
+  // Riding: the renderer sends "ride <hwnd>" on stdin while the cat sits on that window's top edge ("ride 0" when it leaves). Then the pet window goes
+  // directly above that window (the cat shows over it) and the window is reported instead of the foreground one. ponytail: one reader thread, last line wins.
+  public static long RideTarget; static uint OwnPid; static IntPtr PetH;
+  public static void Start(uint ownPid) {
+    OwnPid = ownPid;
+    var t = new System.Threading.Thread(() => { try { string l; while ((l = Console.In.ReadLine()) != null) { long v; if (l.StartsWith("ride ") && long.TryParse(l.Substring(5).Trim(), out v)) RideTarget = v; } } catch { } });
+    t.IsBackground = true; t.Start();
+  }
+  // JSON {id,x,y,w,h} (physical px) of a window the cat may ride, else null: visible, not minimized/cloaked/topmost, not the desktop, taskbar, our own windows or full screen.
+  static string WinJson(IntPtr w) {
+    if (w == IntPtr.Zero || w == PetH || !IsWindow(w) || !IsWindowVisible(w) || IsIconic(w)) return null;
+    int cloaked; if (DwmGetWindowAttribute(w, 14, out cloaked, 4) == 0 && cloaked != 0) return null;
+    uint pid; GetWindowThreadProcessId(w, out pid); if (pid == OwnPid) return null;
+    var sb = new StringBuilder(64); GetClassName(w, sb, 64); string cls = sb.ToString();
+    if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd" || cls == "NotifyIconOverflowWindow"
+      || cls == "#32768" || cls == "Windows.UI.Core.CoreWindow" || cls == "XamlExplorerHostIslandWindow") return null; // menus, Start / search, Win11 shell hosts: never a place to sit
+    if ((GetWindowLong(w, -20) & 0x8) != 0) return null; // WS_EX_TOPMOST
+    RC r; if (DwmGetWindowAttribute(w, 9, out r, 16) != 0 && !GetWindowRect(w, out r)) return null; // visible frame without the invisible resize border
+    MI mi = new MI(); mi.size = Marshal.SizeOf(typeof(MI)); IntPtr m = MonitorFromWindow(w, 2);
+    if (m == IntPtr.Zero || !GetMonitorInfo(m, ref mi)) return null;
+    if (r.l <= mi.mon.l && r.t <= mi.mon.t && r.r >= mi.mon.r && r.b >= mi.mon.b) return null; // full screen
+    return "{\"id\":\"" + w.ToInt64() + "\",\"x\":" + r.l + ",\"y\":" + r.t + ",\"w\":" + (r.r - r.l) + ",\"h\":" + (r.b - r.t) + "}";
+  }
+  // The ridden window while it is still valid, else the foreground window; "null" when there is none.
+  public static string Win() {
+    string j = RideTarget != 0 ? WinJson((IntPtr)RideTarget) : null;
+    return j ?? WinJson(GetForegroundWindow()) ?? "null";
+  }
+
   // Pet window z-order: directly above the desktop window (icons stay under the cat, every app window is over it).
-  // Also restores it if "Show desktop" minimized it. Returns true when the order is right.
+  // Also restores it if "Show desktop" minimized it. Returns true when the order is right. While riding: directly above the ridden window instead.
   public static bool Z(IntPtr pet) {
+    PetH = pet;
     if (DefView() == IntPtr.Zero) return false;
     if (IsIconic(pet)) ShowWindow(pet, 8); // SW_SHOWNA
+    IntPtr rt = (IntPtr)RideTarget;
+    if (rt != IntPtr.Zero && WinJson(rt) != null) {
+      if (GetWindow(pet, 2) == rt) return true;
+      IntPtr up = GetWindow(rt, 3); // the window above it; a topmost one is skipped (HWND_TOP stays below the topmost band)
+      if (up != IntPtr.Zero && (GetWindowLong(up, -20) & 0x8) != 0) up = IntPtr.Zero;
+      if (up != pet) SetWindowPos(pet, up, 0, 0, 0, 0, 0x13);
+      return GetWindow(pet, 2) == rt;
+    }
     if (GetWindow(pet, 2) == Holder) return true; // GW_HWNDNEXT: the window right below the pet
     IntPtr above = GetWindow(Holder, 3); // GW_HWNDPREV: put the pet right after it, i.e. right above the desktop window
     SetWindowPos(pet, above, 0, 0, 0, 0, 0x13); // NOMOVE | NOSIZE | NOACTIVATE (above == 0 is HWND_TOP)
@@ -140,7 +191,7 @@ public static class DI {
     Guid isf = typeof(IShellFolder).GUID; object fo; fv.GetFolder(ref isf, out fo);
     var folder = (IShellFolder)fo;
     var o = new StringBuilder();
-    o.Append("{\"visible\":").Append(visible ? "true" : "false").Append(",\"cell\":[").Append(sp2.x).Append(',').Append(sp2.y).Append("],\"icons\":[");
+    o.Append("{\"win\":").Append(Win()).Append(",\"visible\":").Append(visible ? "true" : "false").Append(",\"cell\":[").Append(sp2.x).Append(',').Append(sp2.y).Append("],\"icons\":[");
     bool first = true;
     for (int i = 0; i < n; i++) {
       IntPtr pidl; if (fv.Item(i, out pidl) != 0) continue;
@@ -158,6 +209,7 @@ public static class DI {
 '@
 Add-Type -TypeDefinition $src
 [DI]::Init()
+[DI]::Start([uint32]$ParentPid)
 # Microphone in use = some app has LastUsedTimeStart set and LastUsedTimeStop 0 (Windows privacy consent store). Fails soft: missing key = false.
 function Test-Mic {
   $stale = [DateTime]::UtcNow.AddHours(-12).ToFileTimeUtc() # a crashed app can leave Stop=0 forever: ignore starts older than 12 h
@@ -186,12 +238,13 @@ function Test-Mic {
   return $false
 }
 $micLast = $null
-$tick = 0; $zok = $false; $probeEvery = [Math]::Max(1, $Loop * 2) # one tick = 0.5 s
+$tick = 0; $zok = $false; $probeEvery = [Math]::Max(1, $Loop * 10); $winLast = '' # one tick = 0.1 s (the ridden window is followed at 10 Hz)
 while ($true) {
   if ($Hwnd -ne 0) {
     try { if ([DI]::Z([IntPtr]$Hwnd) -and -not $zok) { $zok = $true; [Console]::Out.WriteLine('{"z":true}') } } catch { }
   }
-  if ($tick % 4 -eq 0) { # every 2 s; reported on change only
+  try { $w = [DI]::Win(); if ($w -ne $winLast -or $tick % 10 -eq 0) { $winLast = $w; [Console]::Out.WriteLine('{"win":' + $w + '}') } } catch { } # foreground / ridden window rect: on change, and once a second
+  if ($tick % 20 -eq 0) { # every 2 s; reported on change only
     $m = Test-Mic
     if ($m -ne $micLast) { $micLast = $m; [Console]::Out.WriteLine('{"mic":' + $(if ($m) { 'true' } else { 'false' }) + '}') }
   }
@@ -200,7 +253,7 @@ while ($true) {
     catch { [Console]::Out.WriteLine('{"error":' + ($_.Exception.Message | ConvertTo-Json -Compress) + '}') }
   }
   if ($Loop -le 0 -and $Hwnd -eq 0) { break }
-  Start-Sleep -Milliseconds 500
+  Start-Sleep -Milliseconds 100
   $tick++
-  if ($tick % 10 -eq 0 -and $ParentPid -gt 0 -and -not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break }
+  if ($tick % 50 -eq 0 -and $ParentPid -gt 0 -and -not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) { break }
 }

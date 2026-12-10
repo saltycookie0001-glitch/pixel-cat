@@ -25,8 +25,7 @@
   "fps": 16.666666666666668,
   "loop": false,
   "headMoves": false,
-  "events": {},
-  "fade": 0.06
+  "events": {}
  },
  "jump": {
   "frames": 4,

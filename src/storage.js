@@ -8,7 +8,7 @@ export function load() {
   let s = {};
   try { s = JSON.parse(localStorage.getItem(KEY)) || {}; } catch { /* corrupt or blocked: use defaults */ }
   return {
-    mood: num(s.mood, 70), energy: num(s.energy, 80), hunger: num(s.hunger, 70),
+    mood: num(s.mood, 70), energy: num(s.energy, 80), hunger: num(s.hunger, 70), appetite: num(s.appetite, 20),
     sound: typeof s.sound === 'boolean' ? s.sound : null, // null = not chosen yet
     quiet: typeof s.quiet === 'boolean' ? s.quiet : true, // "Quieter during calls", default on
     dismissed: typeof s.dismissed === 'string' && /^\d+\.\d+\.\d+$/.test(s.dismissed) ? s.dismissed : '', // update cloud hidden up to this version
@@ -20,7 +20,7 @@ export function load() {
 export function save(stats, sound, traits, quiet = true, dismissed = '') {
   try {
     localStorage.setItem(KEY, JSON.stringify({
-      mood: +stats.mood.toFixed(1), energy: +stats.energy.toFixed(1), hunger: +stats.hunger.toFixed(1),
+      mood: +stats.mood.toFixed(1), energy: +stats.energy.toFixed(1), hunger: +stats.hunger.toFixed(1), appetite: +stats.appetite.toFixed(1),
       sound, t: Date.now(), traits, quiet, dismissed,
     }));
   } catch { /* private mode / quota: ignore */ }

@@ -25,6 +25,7 @@ export function onCatClick(g) {
   if (c.state === 'sleep') return setState(g, 'grumpy');
   if (c.state === 'scared' || c.state === 'annoyed' || c.state === 'grumpy' || c.state === 'hop' || c.state === 'climb') return;
   if (c.clicks.length >= 4 && c.cd.scared <= 0) { c.clicks.length = 0; return setState(g, 'scared'); }
+  if (c.clicks.length >= 2 && now - c.clicks[c.clicks.length - 2] < 0.4 && g.blinker?.slowAt(g)) return; // double-click: slow blink back, then purr
   g.audio.meow();
   c.stats.mood = Math.min(100, c.stats.mood + 1);
   if (HOPPY.has(c.state)) {

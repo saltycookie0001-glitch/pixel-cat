@@ -59,14 +59,22 @@ def rescale(a,f):
     return np.dstack([rgb,(al*255).astype(np.uint8)])
 def foot_x(a):
     cols=np.where((a[-6:,:,3]>0).any(0))[0];return (cols.min()+cols.max())/2
-def tidy(fr,scale=True,pad=True,feet=True,eye=None):
-    ea=[eye_area(a) for a in fr] if eye else None;fr=[snap(a) for a in fr]
-    if scale and eye: fs=[float(eye/e) for e in ea];print('  eye heights',[round(e,1) for e in ea],'ref',round(eye,1),'scale',[round(f,3) for f in fs]) # match the walk sprite's head size, no clamp
+def tidy(fr,scale=True,pad=True,feet=True,eye=None,eyeidx=None):
+    ea=[eye_area(fr[i]) for i in (eyeidx or range(len(fr)))] if eye else None;fr=[snap(a) for a in fr]
+    if scale and eye:
+        fs=[float(eye/e) for e in ea]
+        if eyeidx: fs=[float(np.median(fs))]*len(fr) # head-down / eyes-closed frames have no measurable eyes: one factor from the upright ones
+        print('  eye heights',[round(e,1) for e in ea],'ref',round(eye,1),'scale',[round(f,3) for f in fs]) # match the walk sprite's head size, no clamp
     elif scale:
         hs=[body_h(a) for a in fr];med=float(np.median(hs));fs=[float(np.clip(med/h,0.9,1.1)) for h in hs];print('  scale',[round(f,3) for f in fs])
     if scale:
         fr=[rescale(a,f) for a,f in zip(fr,fs)]
-    if pad: # common canvas: foot anchor on the centre column, lowest pixel on the bottom row
+    if pad=='hand': # climb: hands (rightmost column) touch the wall, so right edges and lowest pixels align on one canvas
+        W=max(a.shape[1] for a in fr);H=max(a.shape[0] for a in fr);out=[]
+        for a in fr:
+            c=np.zeros((H,W,4),np.uint8);c[H-a.shape[0]:,W-a.shape[1]:]=a;out.append(c)
+        fr=out
+    elif pad: # common canvas: foot anchor on the centre column, lowest pixel on the bottom row
         ax=[foot_x(a) if feet else a.shape[1]/2 for a in fr];half=int(np.ceil(max(max(x for x in ax),max(a.shape[1]-x for a,x in zip(fr,ax)))));W=2*half;H=max(a.shape[0] for a in fr);out=[]
         for a,x in zip(fr,ax):
             c=np.zeros((H,W,4),np.uint8);ox=int(round(half-x));c[H-a.shape[0]:,ox:ox+a.shape[1]]=a[:,:min(a.shape[1],W-ox)];out.append(c)
@@ -77,19 +85,27 @@ EYE=float(np.mean([eye_area(np.asarray(Image.open(os.path.join(SP,f'walk_{i}.png
 os.makedirs(AN,exist_ok=True)
 man=json.load(open(os.path.join(SP,'manifest.json')))
 views=cut(os.path.join(D,'art','sheet-views.png'));climb=cut(os.path.join(D,'art','sheet-climb.png'),ledge=5)
-wd=cut(os.path.join(D,'art','sheet-walk-depth.png'));tj=cut(os.path.join(D,'art','sheet-turn-jump.png'))
+wd=cut(os.path.join(D,'art','sheet-walk-depth.png'));tj=cut(os.path.join(D,'art','sheet-turn-jump.png'));eat=cut(os.path.join(D,'art','sheet-eat.png'))
 # anim pose names are [a-z]+ (src/anim.js): pose -> (frames, fps, loop, extra meta, scale+pad). Depth walks advance by distance (fps unused).
 P={'backwalk':(wd[0:4],1,True,{},True),'frontwalk':(wd[4:8],1,True,{},True),'backsit':([views[4]],1,False,{},False),
- 'turn':(tj[0:4],100/6,False,{'fade':0.06},True), # 4 frames over 0.24 s: right-facing -> left-facing
+ 'turn':(tj[0:4],100/6,False,{},True), # 4 frames over 0.24 s: right-facing -> left-facing
  'jump':(tj[4:8],12,False,{},'pad'), # crouch, takeoff, mid-air, landing (body length varies: no rescale)
- 'climb':(climb[0:4],8,True,{},False),'climbreach':([climb[4]],1,False,{},False),'climbledge':([climb[5]],1,False,{},False),'jumpdown':([climb[6]],1,False,{},False),'land':([climb[7]],1,False,{},False)}
-frag={'views':['backwalk','frontwalk','backsit','turn','jump'],'climb':['climb','climbreach','climbledge','jumpdown','land']}
+ 'eat':(eat,10,False,{},True), # sniff, eat, chew, eathappy, lifted, lick, lap, content; contactPoint = nose tip of frame 1 (set below)
+ 'climb':(climb[0:4],8,True,{},'hand'),'climbreach':([climb[4]],1,False,{},'hand'),'climbledge':([climb[5]],1,False,{},False),'jumpdown':([climb[6]],1,False,{},False),'land':([climb[7]],1,False,{},False)}
+frag={'views':['backwalk','frontwalk','backsit','turn','jump'],'climb':['climb','climbreach','climbledge','jumpdown','land'],'eat':['eat']}
 done={}
 for f,names in frag.items():
     meta={}
     for nm in names:
         fr,fps,loop,extra,mode=P[nm]
-        fr=tidy(fr,scale=mode is True,pad=bool(mode),feet=mode != 'pad',eye=EYE if nm=='turn' else None);done[nm]=fr
+        if nm=='climbreach': fr=done[nm] # cut with the climb cycle below
+        else:
+            if nm=='climb': fr=fr+[climb[4]] # climbreach shares the climb scale and canvas (eye height measured on the 4 cycle frames only)
+            fr=tidy(fr,scale=mode is True or mode=='hand',pad=mode if mode=='hand' else bool(mode),feet=mode != 'pad',eye=EYE if nm in ('turn','eat') else None,eyeidx=[5] if nm=='eat' else None) # climb: eyes are edge-on/tiny and the cat is upright, so eye height means nothing: body-height scale (clip 0.9-1.1) like the other views
+            if nm=='climb': done['climbreach']=fr[4:];fr=fr[:4]
+        done[nm]=fr
+        if nm=='eat': # nose tip (whiskers opened away) of frame 1: where the mouth meets the bowl
+            m=ndi.binary_opening(fr[1][...,3]>0,structure=np.ones((3,3)));ys,xs=np.where(m);extra={'contactPoint':[int(xs.max()),int(ys[xs==xs.max()].mean())]}
         for i,a in enumerate(fr): Image.fromarray(a,'RGBA').save(os.path.join(AN,f'{nm}_{i}.png'))
         h,w=fr[0].shape[:2];cols=np.where(fr[0][max(0,h-3):,:,3].any(0))[0]
         man[nm]={'w':int(w),'h':int(h),'anchorX':int((cols.min()+cols.max())//2),'anchorY':int(h-1),'frames':len(fr)}
@@ -99,6 +115,7 @@ for f,names in frag.items():
 json.dump(man,open(os.path.join(SP,'manifest.json'),'w'),indent=1)
 if len(os.sys.argv)>1: # contact sheet: one row per pose, frames on one baseline (green line) with the foot anchor column (red tick)
     rows=[(n,done[n]) for n in ['backwalk','frontwalk','turn','jump','backsit','climb']]
+    if os.environ.get('EAT'): rows=[('eat',done['eat'][:4]),('eat',done['eat'][4:])]
     cw=max(a.shape[1] for _,fr in rows for a in fr)+6;rh=max(a.shape[0] for _,fr in rows for a in fr)+14
     sh=Image.new('RGBA',(cw*4,rh*len(rows)),(110,20,90,255))
     for r,(n,fr) in enumerate(rows):

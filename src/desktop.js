@@ -1,6 +1,7 @@
 // Desktop-pet glue (Electron preload bridge): tray commands, cursor polling, click-through toggling, desktop icons.
 import { setIcons } from './roam.js';
 import { cloudHit, setUpdate } from './cloud.js';
+import { setWindow } from './ride.js';
 
 export function setupDesktop(g, api) {
   const dp = window.desktopPet;
@@ -11,8 +12,8 @@ export function setupDesktop(g, api) {
     if (!v) g.overCat = false;
   };
   const hit = (p) => g.cat.hitPixel(g.sprites, g.P, g.cat.y, p.x, p.y) ||
-    Math.hypot(p.x - g.ball.x, p.y - g.ball.y) <= g.ball.r + 7 ||
-    !!cloudHit(g, p) || !!(g.bowl && Math.abs(p.x - g.bowl.x) <= 9 && p.y >= g.gy - 11 && p.y <= g.gy + 2);
+    (!g.boost && (Math.hypot(p.x - g.ball.x, p.y - g.ball.y) <= g.ball.r + 7 ||
+    !!cloudHit(g, p) || !!(g.bowl && Math.abs(p.x - g.bowl.x) <= 9 && p.y >= g.gy - 11 && p.y <= g.gy + 2))); // props are hidden while the cat rides a window
   const evaluate = () => {
     if (!cur) { if (!down && !g.ball.drag) set(false); return; }
     const inWin = cur.y >= 0 && cur.y <= g.H / g.cssU && cur.x >= 0;
@@ -37,6 +38,7 @@ export function setupDesktop(g, api) {
   window.addEventListener('pointermove', (e) => { if (down && e.buttons === 0) up(); }, true);
 
   dp.onIcons((list) => setIcons(g, list));
+  dp.onWindow?.((w) => setWindow(g, w));
   dp.onUpdate((u) => setUpdate(g, u));
   dp.onMic((on) => api.sound.setCall(on));
   dp.onCommand((name) => { if (Object.hasOwn(api.commands, name)) api.commands[name](); });

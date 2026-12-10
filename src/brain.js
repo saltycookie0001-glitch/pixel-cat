@@ -3,21 +3,22 @@ import { clamp, rand, chance } from './util.js';
 import { setState, wander, goSleep, margin, notice } from './behaviors.js';
 import { startBall } from './ballplay.js';
 import { climb, rummage, canStand } from './roam.js';
-import { homeOk, roofOk, goHome, goRoof, goBowl, goPost } from './house.js';
+import { homeOk, roofOk, goHome, goRoof, goBowl, goPost, goBowlWait } from './house.js';
+import { rideOk, goRide } from './ride.js';
+import { hourNow, sleepNudge, zoomNudge, HUNGRY } from './rhythm.js';
 
 export const newTraits = () => {
   const r = () => +rand(0.15, 0.95).toFixed(2);
   return { playful: r(), lazy: r(), cuddly: r(), curious: r() };
 };
 
-const hourOf = (g) => g.hourOverride ?? new Date().getHours();
-const night = (h) => h >= 22 || h < 6;
-const evening = (h) => h >= 18 && h < 23;
+const night = (h) => h >= 23 || h < 6;
 
 // A hungry cat with no bowl complains: meow (muted if sound is off) + a small "!" above the head.
 export function hungerSignal(g, c) {
-  if (c.stats.hunger >= 25 || g.bowl || c.cd.cry > 0) return;
-  c.cd.cry = rand(18, 25);
+  const low = c.stats.hunger < 25;
+  if ((!low && c.stats.appetite < HUNGRY) || g.bowl || c.cd.cry > 0) return;
+  c.cd.cry = low ? rand(18, 25) : rand(50, 80); // real-time hunger (rhythm.js) complains less often
   g.audio.meow({ kind: 'hungry' });
   g.fx.emit('bang', c.x + 4, c.box(g.sprites, c.y).t + 2, { vy: -6, life: 1.6 });
 }
@@ -51,7 +52,7 @@ const ACTIONS = {
     const e = c.stats.energy;
     if (c.cd.sleep > 0 && e >= 5) return 0;
     const need = Math.max(0, 65 - e) * 2.2;
-    const bonus = e < 60 ? (night(h) ? 25 : 0) + (h >= 13 && h < 15 ? 10 : 0) + (g.time - c.lastMeal < 120 ? 15 : 0) + T.lazy * 15 : 0;
+    const bonus = e < 60 ? sleepNudge(h) + (g.time - c.lastMeal < 120 ? 15 : 0) + T.lazy * 15 : 0;
     return need + bonus;
   }, goSleep],
   groom: [(g, c) => 18 + (g.time - c.lastGroom > 240 ? 15 : 0) + (g.time - c.lastMeal < 90 ? 30 : 0), (g, c) => { c.lastGroom = g.time; setState(g, 'groom'); }],
@@ -59,7 +60,7 @@ const ACTIONS = {
   rest: [(g, c, T) => 20 + T.lazy * 25 + (c.stats.energy < 45 ? 10 : 0), (g, c, T) => { setState(g, 'sit'); c.dur = rand(3, 6 + T.lazy * 5); }],
   stretch: [(g, c) => 6 + (g.time - c.lastStretch > 180 ? 10 : 0), (g, c) => { c.lastStretch = g.time; setState(g, 'stretch'); }],
   playBall: [(g, c, T) => (c.cd.ball > 0 || c.stats.energy < 35 ? 0 : 15 + T.playful * 45 + (100 - c.stats.mood) * 0.1), startBall],
-  zoomies: [(g, c, T, h) => (c.cd.zoom > 0 || c.stats.energy < 55 ? 0 : (evening(h) ? 1 : h >= 5 && h < 7 ? 0.4 : 0) * T.playful * 45), zoomies],
+  zoomies: [(g, c, T, h) => (c.cd.zoom > 0 || c.stats.energy < 55 ? 0 : zoomNudge(h) * T.playful * 45), zoomies],
   seekAttention: [(g, c, T) => {
     const quiet = g.time - (g.lastTouch ?? 0);
     return c.cd.attn > 0 || quiet < 150 || !pointerKnown(g) ? 0 : Math.min(70, (quiet - 150) / 2) * (0.4 + T.cuddly);
@@ -71,15 +72,18 @@ const ACTIONS = {
   home: [(g, c, T, h) => (!homeOk(g) || c.cd.home > 0 || c.perch ? 0 : 6 + Math.max(0, 70 - c.stats.energy) * 0.6 + T.lazy * 10 + (night(h) ? 12 : 0)), goHome],
   roof: [(g, c, T) => (!roofOk(g) || c.cd.house > 0 || c.perch || c.stats.energy < 25 ? 0 : 8 + T.curious * 20 + T.playful * 10), goRoof],
   bowl: [(g, c) => (!homeOk(g) || c.cd.house > 0 || c.perch || c.stats.hunger > 75 ? 0 : 8 + (75 - c.stats.hunger) * 0.5), goBowl],
+  // Real-time hunger: stand by the house bowl and ask for food (the tray's "Fill the bowl" feeds her).
+  beg: [(g, c) => (!homeOk(g) || c.cd.beg > 0 || c.perch || g.bowl || c.stats.appetite < HUNGRY ? 0 : 12 + (c.stats.appetite - HUNGRY) * 1.2), goBowlWait],
+  ride: [(g, c, T) => (rideOk(g, c) ? 40 + T.curious * 20 : 0), goRide], // Windows only: sit on the foreground window's top edge (rare: long cooldown)
   post: [(g, c, T) => (!homeOk(g) || c.cd.house > 0 || c.perch || c.stats.energy < 30 ? 0 : 7 + T.playful * 20), goPost],
   followCursor: [(g, c, T) => (c.cd.follow > 0 || !pointerNear(g, 260) ? 0 : T.cuddly * 50), follow],
 };
 
-const LEAVES = new Set(['wander', 'playBall', 'zoomies', 'seekAttention', 'followCursor', 'home', 'bowl', 'post']);
+const LEAVES = new Set(['wander', 'playBall', 'zoomies', 'seekAttention', 'followCursor', 'home', 'bowl', 'post', 'beg', 'ride']);
 
 export function decide(g, c) {
   if (notice(g, c)) return;
-  const T = g.traits, h = hourOf(g), now = g.time, rows = [], stay = c.perch && now < c.perchUntil; // perched cats stay a while
+  const T = g.traits, h = hourNow(g), now = g.time, rows = [], stay = c.perch && now < c.perchUntil; // perched cats stay a while
   for (const [name, [score]] of Object.entries(ACTIONS)) {
     const base = stay && LEAVES.has(name) ? 0 : score(g, c, T, h);
     let s = base;

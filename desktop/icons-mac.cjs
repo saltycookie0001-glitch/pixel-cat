@@ -55,6 +55,8 @@ function probe() {
 module.exports = {
   start(cb, _handle, zReady) { emit = cb; zReady(); probe(); timer = setInterval(probe, LOOP_MS); },
   onMic() {},
+  // ponytail: no window riding on mac v1 (no window list without extra permissions): the renderer never gets a window, so the feature stays off. Upgrade: CGWindowListCopyWindowInfo helper.
+  onWin() {}, onLost() {}, lastWin() { return null; }, ride() {},
   sendMic() {}, // mic probe off on mac v1: the renderer keeps its default (no call)
   refresh() { if (raw) emit(convert(raw)); },
   last() { return convert(raw); },

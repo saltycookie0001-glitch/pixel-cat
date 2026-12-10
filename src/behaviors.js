@@ -6,13 +6,15 @@ import { reactToPet } from './reactions.js';
 import { decide, hungerSignal, reactCursor } from './brain.js';
 import { animDur } from './anim.js';
 import { BALL_ENTER, BALL_UPDATE, ballNotice, strike } from './ballplay.js';
-import { floorMin, descend, canPerch, roamPoint } from './roam.js';
+import { floorMin, descend, canPerch, roamPoint, abortHop } from './roam.js';
 import { houseWindow, exitHouse } from './house.js';
+import { noseOff, startEat, eatPose } from './eating.js';
+import { turnTo } from './turning.js';
+import { gaitPose } from './gait.js';
 
 export const GRAV = 520;
-const STRIDE = 0.7; // fraction of sprite width covered per walk cycle
+const STRIDE = 0.8, DEPTH = 0.6; // STRIDE: fraction of sprite width covered per walk cycle; DEPTH: up/down the screen is foreshortened, so it moves slower
 const WALK = { accel: 110, brake: 260, slowT: 0.45, minSpeed: 9, wind: [0.4, 0.8] }; // ease in/out: accel/brake in units/s^2, start slowing slowT s before the target
-const TURN_PAUSE = 0.15; // turning: stop, pause, flip instantly
 const POSE = { sit: 'sit', walk: 'walk', groom: 'groom', stretch: 'stretch', sleep: 'sleep', pounce: 'pounce', scared: 'scared',
   eat: 'sit', pet: 'sit', grumpy: 'sit', annoyed: 'sit', look: 'sit', stalk: 'walk', crouch: 'sit', bat: 'play' }; // crouch/windup use the low sit pose (the pounce sprite is a mid-air leap)
 const BUSY = new Set(['pounce', 'bat', 'crouch', 'pet', 'eat', 'scared', 'grumpy', 'annoyed', 'hop', 'climb', 'rummage', 'enter', 'chore']);
@@ -24,11 +26,12 @@ export function addStates(s) { Object.assign(ENTER, s.enter); Object.assign(UPDA
 
 export function setState(g, name, o = {}) {
   const c = g.cat;
+  if (c.state === 'hop' && name !== 'hop' && c.hop && c.hop.wind === undefined && !c.hop.done) return abortHop(g, c, () => setState(g, name, o)); // in the air: land first
   if (c.perch && !canPerch(name)) return descend(g, c, () => setState(g, name, o)); // hop off the icon first
   if (c.inHouse && name !== 'sleep' && name !== 'enter') exitHouse(g, c); // woke up inside: step out of the door
   if (g.debug) console.debug('[cat] t=' + g.time.toFixed(0) + ' ' + c.state + '->' + name + (o.goal ? '(' + o.goal.kind + ')' : '') + ' E' + c.stats.energy.toFixed(0) + ' H' + c.stats.hunger.toFixed(0) + ' M' + c.stats.mood.toFixed(0) + ' x' + c.x.toFixed(0));
   if (c.state === 'sleep' && name !== 'sleep') c.purring = false;
-  c.state = name; c.t = 0; c.pose = POSE[name]; c.goal = o.goal || null; c.ox = 0; c.bobY = 0; c.turnWait = 0; c.vy = 0;
+  c.state = name; c.t = 0; c.pose = POSE[name]; c.goal = o.goal || null; c.ox = 0; c.bobY = 0; c.turnWait = 0; c.vy = 0; c.gait = c.pin = null; c.gmv = c.gmv && name === 'walk';
   c.synth = {}; c.hold = null; c.ev = []; c.evNext = [];
   ENTER[name]?.(g, c, o);
 }
@@ -52,7 +55,7 @@ export function updateCat(g, dt) {
   reactToPet(g, dt);
   UPDATE[c.state](g, c, dt);
   c.idle = BUSY.has(c.state) || isActive(c) ? 0 : c.idle + dt;
-  c.purring = c.state === 'pet' || (c.state === 'sleep' && g.petting);
+  c.purring = c.state === 'pet' || (c.state === 'sleep' && g.petting) || g.time < (c.purrUntil ?? 0);
   if (c.z > 0 || c.vz > 0) { // vertical motion + landing
     c.vz -= GRAV * dt; c.z += c.vz * dt;
     if (c.z <= 0) land(g, c, -c.vz);
@@ -82,9 +85,9 @@ function separateBall(g, c, dt) {
   b.vx += (sgn(d) || -c.face) * ((min - Math.abs(d)) * 12 + 40) * dt;
 }
 
-const watch = (g, c) => {
+const watchDir = (g, c) => { // which way a moving ball / the laser is (0 = nothing to look at)
   const b = g.ball, tgt = g.laser.on && g.laser.vis ? g.laser.x : b.drag || b.speed > 30 ? b.x : null;
-  if (tgt !== null && Math.abs(tgt - c.x) > 14) c.face = sgn(tgt - c.x);
+  return tgt !== null && Math.abs(tgt - c.x) > 14 ? sgn(tgt - c.x) : 0;
 };
 
 // Interrupts: returns true when it switched state.
@@ -117,7 +120,7 @@ ENTER.sit = (g, c) => {
 ENTER.groom = (g, c) => { c.vx = 0; c.dur = rand(3, 5.5); c.stats.mood = Math.min(100, c.stats.mood + 2); };
 ENTER.stretch = (g, c) => { c.vx = 0; c.dur = (animDur(g.sprites, 'stretch') || 2.1) + 0.3; g.audio.blip(330, 0.3, 0.1); };
 ENTER.sleep = (g, c) => { c.vx = 0; c.zT = 0.5; c.sleepMin = rand(45, 60); c.plays = 0; };
-ENTER.eat = (g, c) => { c.vx = 0; c.dur = 4.2; c.munchT = 0; };
+ENTER.eat = (g, c) => { c.vx = 0; c.dur = 4.2; c.munchT = 0; if (g.bowl) startEat(g, c, g.bowl.x); }; // sniff, eat/chew loop, lick, content (eating.js)
 ENTER.grumpy = (g, c) => {
   c.vx = 0; c.cd.sleep = 60; c.dur = 2.2; c.stats.mood = Math.max(0, c.stats.mood - 8);
   g.audio.meow({ kind: 'angry' });
@@ -144,8 +147,11 @@ ENTER.walk = (g, c) => { c.pose = c.spd() > 6 ? 'walk' : 'sit'; }; // never star
 ENTER.pet = (g, c) => { c.vx = 0; c.petGap = 0; c.heartT = 0; };
 
 UPDATE.sit = (g, c, dt) => {
-  c.vx = 0; watch(g, c);
+  c.vx = 0;
   if (notice(g, c)) return;
+  const tn = turnTo(g, c, dt, watchDir(g, c)); // looks at the ball / laser: turn frames, not a snap
+  if (tn === 'turn') c.pose = 'turn'; else if (c.pose === 'turn') c.pose = 'sit';
+  if (tn) return;
   hungerSignal(g, c);
   if (c.t > 0.8) reactCursor(g, c, dt);
   if (c.t > c.dur) decide(g, c);
@@ -169,8 +175,9 @@ UPDATE.eat = (g, c, dt) => {
   c.vx = 0;
   if (!g.bowl) return setState(g, 'sit');
   c.munchT -= dt;
-  if (c.munchT <= 0) { c.munchT = 0.3; g.audio.munch(); c.squash(1.03, 0.94); }
-  c.stats.hunger = Math.min(100, c.stats.hunger + 11 * dt);
+  if (c.munchT <= 0) { c.munchT = 0.3; g.audio.munch(); if (!c.plan) c.squash(1.03, 0.94); }
+  eatPose(g, c);
+  c.stats.hunger = Math.min(100, c.stats.hunger + 11 * dt); c.stats.appetite = Math.max(0, c.stats.appetite - 25 * dt); // a full meal ends the real-time hunger
   g.bowl.food = Math.max(0, 1 - c.t / c.dur);
   if (c.t > c.dur) { g.bowl = null; c.lastMeal = g.time; c.stats.mood = Math.min(100, c.stats.mood + 6); setState(g, chance(0.6) ? 'groom' : 'sit'); }
 };
@@ -237,32 +244,27 @@ export function moveToward(g, c, dt, tx, speed, stop, ty = c.y) {
   const dir = !vert && Math.abs(dx) > 2 ? sgn(dx) : 0; // vertical-only legs never flip the cat
   const acc = Math.max(WALK.accel, speed * 1.6); // fast runs (zoomies, 165) keep a snappy start
   const v = speed * clamp((dist - stop) / (speed * WALK.slowT), WALK.minSpeed / speed, 1); // decelerate on approach
-  let wx = arrived ? 0 : (dx / dist) * v, wy = arrived ? 0 : (dy / dist) * v;
-  const ta = g.sprites.turn?.anim;
-  let turning = false;
-  if (dir && !arrived && dir !== c.face) { // turn: stop, then play the turn frames (or pause + instant flip without them)
-    if (Math.max(speed, c.spd()) >= 100) c.face = dir; // zoomies / chases: flip at once, no braking
-    else if (ta) {
-      wx = wy = 0; // turn frames run from facing right to facing left; a left-facing cat draws them mirrored
-      if (c.spd() < 20) { c.turnWait += dt; turning = true; if (c.turnWait >= ta.frames.length / ta.fps) { c.face = dir; c.turnWait = 0; turning = false; } }
-    } else { wx = wy = 0; c.turnWait += dt; if (c.turnWait >= TURN_PAUSE && c.spd() < 20) { c.face = dir; c.turnWait = 0; } }
-  } else c.turnWait = 0;
+  let wx = arrived ? 0 : (dx / dist) * v, wy = arrived ? 0 : (dy / dist) * v * DEPTH;
+  const tn = turnTo(g, c, dt, arrived ? 0 : dir, speed); // reversing: stop, turn frames (or pause), flip; zoomies flip at once
+  if (tn) wx = wy = 0;
   c.vx = approach(c.vx, wx, (Math.abs(wx) > Math.abs(c.vx) ? acc : WALK.brake) * dt); c.vy = approach(c.vy, wy, (Math.abs(wy) > Math.abs(c.vy) ? acc : WALK.brake) * dt); // ease in from rest, brake harder
   const sp = c.spd(), prev = Math.floor(c.phase);
   c.phase += sp * dt * 0.09;
   const fast = sp > 60, wk = g.sprites.walk;
   const run = g.sprites.run?.anim ? g.sprites.run : null;
   const back = c.pose === 'backwalk' || c.pose === 'frontwalk';
-  if (c.pose === 'walk' || c.pose === 'run' || back) c.stride += (sp * dt) / ((back ? g.sprites[c.pose].h * 0.7 : (c.pose === 'run' ? run.w : wk.w) * STRIDE) * c.ku); // distance-driven: feet do not slide (4-frame depth cycle: ~0.7 body heights)
+  if (c.pose === 'walk' || c.pose === 'run' || back) c.stride += (sp * dt) / ((c.pose === 'run' ? run.w : wk.w) * STRIDE * (back ? DEPTH : 1) * c.ku); // distance-driven: one cycle = STRIDE body lengths (shorter on screen up/down)
   c.bobY = -Math.abs(Math.sin(c.phase * Math.PI)) * (fast ? 2.4 : 1.4) * (wk.frames || run ? 0.25 : 1);
   if (back) c.bobY = (-1.5 / g.P) * Math.abs(Math.sin(2 * Math.PI * (c.stride - 0.125))); // body lifts on the passing frames, two steps per cycle
   if (fast && Math.floor(c.phase) !== prev) g.fx.dust(c.x - c.face * 8, c.y, 1);
   // hysteresis: no walk/sit/run flicker. Run frames are used for fast chases and zoomies.
-  c.pose = run && sp > (c.pose === 'run' ? 70 : 90) ? 'run' : sp > (c.pose === 'walk' || c.pose === 'run' || back ? 2.5 : 6) ? 'walk' : 'sit';
+  const was = c.pose, mv = !arrived && was === 'turn'; // a finished turn walks on at once: no sit frame
+  c.pose = run && sp > (c.pose === 'run' ? 70 : 90) ? 'run' : mv || sp > (c.pose === 'walk' || c.pose === 'run' || back ? 2.5 : 6) ? 'walk' : 'sit';
   if (c.pose === 'walk' && depth && Math.abs(dy) > Math.abs(dx) * (back ? 0.8 : 1.1)) c.pose = dy < 0 ? 'backwalk' : 'frontwalk'; // up the screen = moving away
   if (c.pose === 'backwalk') c.lastBack = c.time;
-  if (turning) c.pose = 'turn';
-  return arrived && sp < 5;
+  c.pose = gaitPose(c, dt, was, c.pose); // sit <-> walk lead from stand frames
+  if (tn === 'turn') { c.pose = 'turn'; c.pin = null; }
+  return arrived && sp < 2.5 && !c.gait; // brake to a stop, show the stand frame, then sit
 }
 
 UPDATE.walk = (g, c, dt) => {
@@ -276,7 +278,7 @@ UPDATE.walk = (g, c, dt) => {
     hungerSignal(g, c);
   } else if (goal.kind === 'bowl') {
     if (!g.bowl || g.bowl.food <= 0) return setState(g, 'sit');
-    tx = g.bowl.x - (sgn(g.bowl.x - c.x) || 1) * 14; ty = g.gy; speed = 55; stop = 2;
+    tx = g.bowl.x - (sgn(g.bowl.x - c.x) || 1) * (noseOff(g, c) ?? 14); ty = g.gy; speed = 55; stop = 2; // nose over the bowl
   } else if (goal.kind === 'laser') {
     if (!g.laser.on || !g.laser.vis || s.energy < 6) return setState(g, 'sit');
     c.chaseT += dt; tx = g.laser.x; ty = g.laser.y + 1;

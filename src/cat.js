@@ -2,7 +2,7 @@
 import { clamp } from './util.js';
 
 const DIST_POSES = new Set(['walk', 'run', 'backwalk', 'frontwalk']); // frames follow distance travelled, not time
-const SOFT = new Set(['walk', 'backwalk', 'frontwalk', 'land', 'jump']); // no pose-swap squash into or out of these
+const SOFT = new Set(['walk', 'backwalk', 'frontwalk', 'land', 'jump', 'turn', 'backsit']); // no pose-swap squash into or out of these
 
 // Animation tuning (12 principles). All values are fractions or seconds; change here only.
 export const ANIM = {
@@ -37,7 +37,7 @@ export class Cat {
       stats, x, y: 0, z: 0, vx: 0, vy: 0, vz: 0, perch: null, perchUntil: 0, inHouse: false, fade: 1, face: 1, state: 'sit', pose: 'sit', t: 0, dur: 3, time: 0,
       sx: 1, sy: 1, vsx: 0, vsy: 0, ox: 0, bobY: 0, phase: 0, goal: null, idle: 0, petM: 0, petGap: 0,
       bats: 0, eye: 'open', stride: 0, chaseT: 0, pounces: 0, clicks: [], purring: false, sc: 1, ku: 1, landed: false, tx: 0,
-      cd: { sleep: 0, ball: 0, laser: 0, pet: 0, scared: 0, cry: 0, act: 0, zoom: 0, attn: 0, follow: 0, curious: 0, climb: 0, bin: 0, house: 0, home: 0 },
+      cd: { sleep: 0, ball: 0, laser: 0, pet: 0, scared: 0, cry: 0, act: 0, zoom: 0, attn: 0, follow: 0, curious: 0, climb: 0, bin: 0, house: 0, home: 0, ride: 240 },
       plays: 0, playLimit: 4, mem: [], lastMeal: -999, lastGroom: -999, lastStretch: -999, ev: [], evNext: [], synth: {}, hold: null, curT: 0, lastP: null, turnWait: 0, animT: 0, sprites: null,
     });
   }
@@ -51,7 +51,8 @@ export class Cat {
     if (a) {
       const n = a.frames.length;
       let i;
-      if (DIST_POSES.has(this.pose)) i = this.spd() < 1 ? 0 : Math.floor((((this.stride % 1) + 1) % 1) * n);
+      if (this.pin && this.pin[0] === this.pose) i = this.pin[1]; // held stand frame (gait.js)
+      else if (DIST_POSES.has(this.pose)) i = this.spd() < 1 ? 0 : Math.floor((((this.stride % 1) + 1) % 1) * n);
       else {
         let k = Math.floor(this.animT * a.fps);
         const hold = this.hold || (this.state === 'scared' && a.loopRange); // e.g. butt wiggle 1-2, scared tremble 2-3
@@ -64,9 +65,7 @@ export class Cat {
         const d = a.eyeRects?.[i] || a.eyeRect, o = a.headOffsets?.[i] || [0, 0];
         patch = { img: s[this.eye], src: a.eyeRect, dst: [d[0] + (a.eyeRects ? 0 : o[0]), d[1] + (a.eyeRects ? 0 : o[1]), d[2], d[3]] };
       }
-      let next = null; // short cross-fade into the next frame (meta fade, e.g. turn); pixel-crisp the rest of the time
-      if (a.fade && !a.loop && i < n - 1) { const left = (i + 1) / a.fps - this.animT; if (left < a.fade) next = { img: a.frames[i + 1], alpha: 1 - left / a.fade }; }
-      return { img, w: img.naturalWidth, h: img.naturalHeight, patch, next };
+      return { img, w: img.naturalWidth, h: img.naturalHeight, patch }; // frames switch crisply: no cross-fade (it drew two cats)
     }
     if (this.pose === 'walk' && s.frames) { // standing on a walk pose shows walk_0, never the old walk.png
       const i = this.spd() < 1 ? 0 : Math.floor((((this.stride % 1) + 1) % 1) * s.frames.length);
@@ -140,7 +139,6 @@ export class Cat {
     if (flip) ctx.scale(-1, 1);
     if (f.img) {
       ctx.drawImage(f.img, -ax, -ay, dw, dh);
-      if (f.next) { const ga = ctx.globalAlpha; ctx.globalAlpha = ga * f.next.alpha; ctx.drawImage(f.next.img, -ax, -ay, dw, dh); ctx.globalAlpha = ga; }
       if (f.patch) {
         const [sx0, sy0, sw, sh] = f.patch.src, [ex, ey, ew, eh] = f.patch.dst, kx = dw / f.w, ky = dh / f.h;
         ctx.drawImage(f.patch.img, sx0, sy0, sw, sh, -ax + ex * kx, -ay + ey * ky, ew * kx, eh * ky);

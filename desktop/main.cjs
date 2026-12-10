@@ -60,6 +60,7 @@ function buildMenu() {
   tray.setContextMenu(Menu.buildFromTemplate([
     ...(helperFailed ? [{ label: 'Desktop helper failed (cat hidden)', enabled: false }, { type: 'separator' }] : []),
     { label: 'Feed', click: () => send('feed') },
+    { label: 'Fill the bowl', click: () => send('fill') },
     { label: 'Toggle laser', type: 'checkbox', checked: state.laser, click: () => send('laser') },
     { label: 'Reset yarn', click: () => send('yarn') },
     { label: 'Sound', type: 'checkbox', checked: state.sound, click: () => send('sound') },
@@ -161,8 +162,12 @@ async function start() {
 
   // Desktop icons (platforms, Recycle Bin): the probe refreshes every few seconds; the page also gets the last list after a (re)load.
   const sendIcons = (list) => { if (win && !win.isDestroyed()) win.webContents.send('icons', list); };
-  wc.on('did-finish-load', () => { sendIcons(icons.last()); icons.sendMic(); sendUpd(); });
+  wc.on('did-finish-load', () => { sendIcons(icons.last()); icons.sendMic(); sendUpd(); sendWin(icons.lastWin()); });
   ipcMain.on('update-action', (e, a) => { if (win && !win.isDestroyed() && e.sender === win.webContents && (a === 'download' || a === 'install')) updater.act(a); });
+  const sendWin = (w) => { if (win && !win.isDestroyed()) win.webContents.send('win', w); };
+  icons.onWin(sendWin);
+  icons.onLost(() => { if (win && !win.isDestroyed()) win.hide(); }); // helper died or hung while riding: hide the pet at once (a new helper shows it again after fixing the z-order)
+  ipcMain.on('ride', (e, id) => { if (win && !win.isDestroyed() && e.sender === win.webContents) icons.ride(id); }); // ponytail: validated in icons.cjs (only ids the helper reported)
   icons.onMic((on) => { if (win && !win.isDestroyed()) win.webContents.send('mic', on); });
   icons.start(sendIcons, win.getNativeWindowHandle(), () => { zReady = true; tryShow(); }, (failed) => {
     if (failed === helperFailed) return;

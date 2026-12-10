@@ -3,9 +3,11 @@
 // ponytail: feature positions below are hand-measured on that sprite; the cat is always drawn in front of the house (no depth sorting).
 import { clamp, rand, chance, sgn } from './util.js';
 import { setState, margin } from './behaviors.js';
-import { floorMin, goThen, hopTo } from './roam.js';
+import { floorMin, goThen, hopTo, wallStand } from './roam.js';
+import { noseOff, startEat, eatPose } from './eating.js';
 import { iconBox, hits, findSpot, spotKey } from './houseplace.js';
 
+const WALL = [10, 76], EAVE_Y = 44, EAVE_X = [14, 72]; // side walls and the roof edge (eave), sprite px
 const MARGIN = 6, DOOR_X = 43, APEX_X = 43, WINDOW = [43, 30], BOWL_X = 59, POST = [74, 70]; // sprite px (x from the left edge, y from the top)
 
 export function loadHouse(g) {
@@ -91,23 +93,36 @@ export function goHome(g, c) {
   goThen(g, c, g.house.door, g.house.by, () => setState(g, 'enter'));
 }
 
+// Roof: scale a side wall with the climb frames up to the eave, then hop up the slope to the apex. No room beside the house or no climb art: hop from the door.
 export function goRoof(g, c) {
   const H = g.house;
   c.cd.house = rand(90, 180);
-  const p = roofPerch(H);
-  goThen(g, c, H.door, H.by, () => hopTo(g, c, p.cx, p.t, { perch: p, then: () => {
+  const p = roofPerch(H), done = () => {
     c.perchUntil = g.time + rand(30, 80);
     if (c.stats.energy < 85 && c.cd.sleep <= 0 && chance(0.4)) setState(g, 'sleep');
     else { setState(g, 'sit'); c.dur = rand(5, 9); }
-  } }));
+  };
+  const wall = { id: 'house-wall', l: H.x0 + WALL[0], r: H.x0 + WALL[1], t: H.y0 + EAVE_Y, b: H.by - 3, cx: p.cx }, w = wallStand(g, c, wall);
+  if (!w) return goThen(g, c, H.door, H.by, () => hopTo(g, c, p.cx, p.t, { perch: p, then: done }));
+  const ic = { ...wall, hx: H.x0 + EAVE_X[w.side > 0 ? 0 : 1] };
+  goThen(g, c, w.x, H.by, () => setState(g, 'climb', { ic, ...w, then: () => hopTo(g, c, p.cx, p.t, { perch: p, then: done }) }));
 }
 
-const chore = (kind, dx) => (g, c) => {
+// Hungry: walk to the bowl and wait there (sits, meows now and then, see brain.js hungerSignal) until the owner fills it.
+export function goBowlWait(g, c) {
+  const H = g.house, off = noseOff(g, c);
+  c.cd.beg = rand(60, 120); c.cd.cry = 0;
+  goThen(g, c, clamp(H.x0 + (off === null ? BOWL_X - 12 : BOWL_X - off), margin(g), g.W - margin(g)), H.by, () => { c.face = 1; setState(g, 'sit'); c.dur = rand(12, 20); });
+}
+
+const chore = (kind, dx, meal = false) => (g, c) => {
   const H = g.house;
   c.cd.house = rand(90, 180);
-  goThen(g, c, clamp(H.x0 + dx, margin(g), g.W - margin(g)), H.by, () => setState(g, 'chore', { kind }));
+  const off = kind === 'eat' ? noseOff(g, c) : null; // nose over the bowl (the cat faces right here)
+  goThen(g, c, clamp(H.x0 + (off === null ? dx : BOWL_X - off), margin(g), g.W - margin(g)), H.by, () => setState(g, 'chore', { kind, meal }));
 };
 export const goBowl = chore('eat', BOWL_X - 12);
+export const fillBowl = chore('eat', BOWL_X - 12, true); // tray "Fill the bowl": a full meal at the house bowl
 export const goPost = chore('scratch', POST[0] - 12);
 
 // ---- states ----
@@ -116,14 +131,16 @@ ENTER.enter = (g, c) => { c.vx = 0; c.vy = -14; c.inHouse = true; c.face = 1; };
 UPDATE.enter = (g, c) => { if (c.t > 0.55) setState(g, 'sleep'); }; // sleeps inside (hidden); sleep wake-up brings her out
 
 ENTER.chore = (g, c, o) => {
-  c.vx = 0; c.face = 1; c.chore = o.kind; c.dur = rand(4, 6); c.munchT = 0;
+  c.vx = 0; c.face = 1; c.chore = o.kind; c.meal = !!o.meal; c.dur = o.meal ? 5.5 : rand(4, 6); c.munchT = 0;
+  if (o.kind === 'eat') startEat(g, c, g.house.x0 + BOWL_X);
   if (o.kind === 'scratch') { c.pose = 'play'; c.expect('contact', 0.3); } // paw swipes at the post
 };
 UPDATE.chore = (g, c, dt) => {
   c.vx = 0;
   if (c.chore === 'eat') {
-    if ((c.munchT -= dt) <= 0) { c.munchT = 0.3; g.audio.munch(); c.squash(1.03, 0.94); }
-    c.stats.hunger = Math.min(100, c.stats.hunger + 8 * dt);
+    if ((c.munchT -= dt) <= 0) { c.munchT = 0.3; g.audio.munch(); if (!c.plan) c.squash(1.03, 0.94); }
+    eatPose(g, c);
+    c.stats.hunger = Math.min(100, c.stats.hunger + 8 * dt); c.stats.appetite = Math.max(0, c.stats.appetite - (c.meal ? 22 : 5) * dt); // a snack (about 5 s) takes ~25 off the real-time hunger, a filled bowl (5.5 s) ends it
   } else if (c.took('contact')) {
     g.fx.emit('star', g.house.x0 + POST[0] - 2, g.house.y0 + POST[1], { life: 0.3 });
     g.audio.blip(240 + rand(0, 60), 0.04, 0.05);

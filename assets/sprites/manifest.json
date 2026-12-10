@@ -84,17 +84,17 @@
   "frames": 4
  },
  "climb": {
-  "w": 174,
-  "h": 301,
-  "anchorX": 15,
-  "anchorY": 300,
+  "w": 202,
+  "h": 293,
+  "anchorX": 50,
+  "anchorY": 292,
   "frames": 4
  },
  "climbreach": {
-  "w": 179,
-  "h": 283,
-  "anchorX": 99,
-  "anchorY": 282,
+  "w": 202,
+  "h": 293,
+  "anchorX": 120,
+  "anchorY": 292,
   "frames": 1
  },
  "climbledge": {
@@ -124,5 +124,12 @@
   "anchorX": 128,
   "anchorY": 239,
   "frames": 4
+ },
+ "eat": {
+  "w": 320,
+  "h": 221,
+  "anchorX": 183,
+  "anchorY": 220,
+  "frames": 8
  }
 }

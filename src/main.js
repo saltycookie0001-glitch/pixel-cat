@@ -11,7 +11,7 @@ import { makeBall, stepBall } from './physics.js';
 import { drawBall, drawBowl, drawLaser, drawJunk } from './props.js';
 import { updateCat, driftStats, isActive, setState, addStates } from './behaviors.js';
 import { ROAM, setIcons, climb, rummage } from './roam.js';
-import { HOUSE, loadHouse, layoutHouse, drawHouse, nudgeBall, goHome, goRoof, goBowl, goPost } from './house.js';
+import { HOUSE, loadHouse, layoutHouse, drawHouse, nudgeBall, goHome, goRoof, goBowl, goPost, fillBowl } from './house.js';
 import { onCatClick } from './reactions.js';
 import { bindInput } from './input.js';
 import { createUI } from './ui.js';
@@ -19,6 +19,8 @@ import { Blinker } from './blink.js';
 import { loadAnims } from './anim.js';
 import { clamp, rand } from './util.js';
 import { newTraits } from './brain.js';
+import { catchUp, tickAppetite } from './rhythm.js';
+import { rideStep, goRide, rideOk } from './ride.js';
 
 const STEP = 1 / 60;
 const canvas = document.getElementById('stage');
@@ -26,12 +28,12 @@ const desktop = !!window.desktopPet; // Electron preload flag: taskbar pet mode
 document.documentElement.classList.toggle('desktop', desktop);
 const ctx = canvas.getContext('2d', { alpha: desktop });
 const saved = load();
-const stats = { mood: saved.mood, energy: saved.energy, hunger: saved.hunger };
+const stats = { mood: saved.mood, energy: saved.energy, hunger: saved.hunger, appetite: saved.appetite };
 let soundPref = saved.sound;
 const traits = saved.traits || newTraits(); // personality is rolled once and persisted
 
 // Catch up on time away (capped, at a gentle rate).
-if (saved.t) driftStats(stats, false, false, Math.min((Date.now() - saved.t) / 1000, 3600) * 0.25);
+if (saved.t) { driftStats(stats, false, false, Math.min((Date.now() - saved.t) / 1000, 3600) * 0.25); stats.appetite = catchUp(stats.appetite, saved.t); }
 
 const sound = new Sound();
 sound.quiet = saved.quiet;
@@ -43,9 +45,9 @@ const g = {
   traits, lastTouch: 0, pointerT: -1e9, hourOverride: new URLSearchParams(location.search).has('hour') ? Number(new URLSearchParams(location.search).get('hour')) : undefined, debug: location.search.includes('debug'), bowl: null, pointer: null, overCat: false, stroke: 0, petting: false,
 };
 g.ball.onBounce = (v) => sound.thud(v);
-const blinker = new Blinker();
+const blinker = g.blinker = new Blinker();
 g.cat.sprites = sprites;
-if (location.search.includes('debug')) window.__pixelCat = { g, setState, stats, climb, rummage, step, goHome, goRoof, goBowl, goPost }; // test hook
+if (location.search.includes('debug')) window.__pixelCat = { g, fill, goRide, rideOk, setState, stats, climb, rummage, step, goHome, goRoof, goBowl, goPost }; // test hook
 
 const ui = createUI({
   feed() { sound.tick(); feed(); },
@@ -68,6 +70,13 @@ function feed() {
   for (let i = 0; i < 8 && Math.abs(x - c.x) < 50; i++) x = rand(30, g.W - 30);
   g.bowl = { x, food: 1 };
   toast('Dinner time');
+}
+// Tray "Fill the bowl": with the house, a full meal at its bowl; without it, the loose bowl (same as Feed).
+function fill() {
+  const c = g.cat;
+  if (!g.house || g.bowl) return feed();
+  if (stats.hunger >= 95 && stats.appetite < 20) return toast('The cat is full', true);
+  toast('Dinner time'); fillBowl(g, c);
 }
 function toggleLaser() {
   g.laser.on = !g.laser.on;
@@ -128,7 +137,7 @@ if (desktop) loadHouse(g);
 if (desktop) initCloud(g, { dismissed, act: (a) => window.desktopPet.updateAction(a), onDismiss: (v) => { dismissed = v; persist(); } });
 bindInput(canvas, g, { gesture, catClick: () => onCatClick(g), cloudHit: (p) => cloudHit(g, p), cloudClick: (w) => cloudClick(g, w) });
 if (desktop) {
-  setupDesktop(g, { stats, sound, commands: { quiet() { sound.setQuiet(!sound.quiet); persist(); }, feed() { gesture(); feed(); }, laser: toggleLaser, yarn: resetYarn, sound() { gesture(); setSound(!sound.on); } } });
+  setupDesktop(g, { stats, sound, commands: { fill() { gesture(); fill(); }, quiet() { sound.setQuiet(!sound.quiet); persist(); }, feed() { gesture(); feed(); }, laser: toggleLaser, yarn: resetYarn, sound() { gesture(); setSound(!sound.on); } } });
 }
 
 // ---- update ----
@@ -138,6 +147,7 @@ function step(dt) {
   g.stroke *= Math.exp(-4 * dt);
   g.petting = g.overCat && g.stroke > 6 && !g.ball.drag;
   if (g.petting) g.lastTouch = g.time;
+  if (desktop) rideStep(g, dt);
   updateCat(g, dt);
   if (desktop) updateCloud(g, dt);
   blinker.update(g, dt);
@@ -147,7 +157,7 @@ function step(dt) {
   if (g.junk && (g.junk.age += dt) > 25) g.junk = null;
   g.laser.hit = Math.max(0, g.laser.hit - dt);
   sound.setPurr(g.cat.purring);
-  driftStats(stats, isActive(g.cat), g.cat.state === 'sleep', dt);
+  driftStats(stats, isActive(g.cat), g.cat.state === 'sleep', dt); tickAppetite(stats, dt); // ponytail: sim time only; a suspended laptop adds nothing until the next start (catchUp)
   if (g.bowl && g.cat.state !== 'eat' && g.cat.state !== 'walk') { g.bowl.age = (g.bowl.age || 0) + dt; if (g.bowl.age > 15) { g.bowl = null; } }
   if ((uiT += dt) > 0.12) { uiT = 0; ui.update(stats); }
   if ((saveT += dt) > 4) { saveT = 0; persist(); }
@@ -161,12 +171,14 @@ function render(t) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   g.scene.draw(ctx);
   g.scene.drawMotes(ctx, t);
-  drawHouse(ctx, P, g);
-  drawCloud(ctx, P, g);
-  if (g.bowl) drawBowl(ctx, P, g.bowl.x, g.gy + (desktop ? 0 : 6), g.bowl.food);
-  if (g.junk) drawJunk(ctx, P, g.junk);
+  if (!g.boost) { // while the pet window sits above a ridden window only the cat is drawn (the house and toys belong on the desktop layer)
+    drawHouse(ctx, P, g);
+    drawCloud(ctx, P, g);
+    if (g.bowl) drawBowl(ctx, P, g.bowl.x, g.gy + (desktop ? 0 : 6), g.bowl.food);
+    if (g.junk) drawJunk(ctx, P, g.junk);
+  }
   g.cat.draw(ctx, P, sprites, g.cat.y, t);
-  drawBall(ctx, P, g.ball, g.gy + g.groundOff);
+  if (!g.boost) drawBall(ctx, P, g.ball, g.gy + g.groundOff);
   if (!(g.laser.hit > 0 && Math.floor(t * 20) % 2)) drawLaser(ctx, P, g.laser, t);
   g.fx.draw(ctx, P);
   g.scene.tint(ctx, canvas.width, canvas.height);

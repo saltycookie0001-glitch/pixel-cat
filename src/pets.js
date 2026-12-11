@@ -7,7 +7,7 @@ const clips = (pre, hungry) => ({ ...Object.fromEntries(KINDS.map((k) => [k, pre
 export const PETS = {
   cat: { id: 'cat', title: 'Cat', name: 'cat', enabled: true, base: 'assets/sprites/', sounds: { dir: 'assets/sounds/', clips: clips('meow_', 'hungry') } },
   panda: { id: 'panda', title: 'Panda', name: 'panda', enabled: true, stalk: true, base: 'assets/sprites/panda/', sounds: { dir: 'assets/sounds/panda/', clips: clips('panda_', 'panda_hungry') } },
-  dragon: { id: 'dragon', title: 'Dragon', name: 'dragon', enabled: false, base: 'assets/sprites/dragon/', sounds: { dir: 'assets/sounds/dragon/', clips: {} } }, // coming soon
+  dragon: { id: 'dragon', title: 'Dragon', name: 'dragon', enabled: true, fly: true, fire: true, base: 'assets/sprites/dragon/', sounds: { dir: 'assets/sounds/dragon/', clips: clips('dragon_', 'dragon_hungry') } }, // no stalk (climbs the house wall only)
 };
 
 // The pet for a saved value: unknown or disabled ids give the cat.
@@ -24,7 +24,7 @@ export const PET = pick;
 
 // Which clip keys a meow kind may play (have = the keys that decoded). Same kinds as the cat's: click = any, short/soft = f g c, hungry.
 export function meowPool(kind, have) {
-  const pool = kind === 'hungry' ? ['hungry'] : kind === 'short' || kind === 'soft' ? ['f', 'g', 'c'] : KINDS;
+  const pool = kind === 'rawr' ? ['e'] : kind === 'hungry' ? ['hungry'] : kind === 'short' || kind === 'soft' ? ['f', 'g', 'c'] : KINDS;
   return pool.filter((k) => have.includes(k));
 }
 export const clipUrl = (pet, key) => (pet.sounds.clips[key] ? pet.sounds.dir + pet.sounds.clips[key] + '.wav' : null);

@@ -50,3 +50,24 @@ No synthesis is used.
    PLOS ONE 14(11):e0225772. doi:10.1371/journal.pone.0225772
    Licence: CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
    Used as: panda_d (male bleat), panda_e (male chirp), panda_g (male honk), panda_hungry (male moan)
+
+
+DRAGON (art, castle and voice clips)
+
+Dragon design and castle pixel art provided by the owner; dragon sprite sheets generated with Gemini from that design; climb frames composed from the cut parts.
+
+Dragon voice clips (assets/sounds/dragon/dragon_a.wav ... dragon_g.wav, dragon_hungry.wav) are real creature recordings from Freesound, all licensed CC0 1.0 (public domain dedication).
+No credit is required by the licence. Credit is given as a courtesy. The clips were trimmed, pitch-shifted (+2 to +5 semitones) and level-matched. No synthesis is used.
+Licence: CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/
+
+1. "Baby beast or dinosaure" by Piement_infernal. https://freesound.org/people/Piement_infernal/sounds/772686/
+   Used as: dragon_a, dragon_d
+2. "Baby creature" by AlixTwix6. https://freesound.org/people/AlixTwix6/sounds/824911/
+   Used as: dragon_b, dragon_f
+3. "Imaginary Creature Calls and Growls" by bassimat (GLORB). https://freesound.org/people/bassimat/sounds/867584/
+   Used as: dragon_c, dragon_e
+4. "Dilophosaurus vocalizations, chirping" by CaveboyTup. https://freesound.org/people/CaveboyTup/sounds/790264/
+   Used as: dragon_g
+5. "Squeels.wav" by taure. https://freesound.org/people/taure/sounds/387070/
+   Used as: dragon_hungry
+Thank you to these authors.

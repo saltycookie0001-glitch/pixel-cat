@@ -65,9 +65,9 @@ function chooseDisplay(id) { chosenDisplay = id; displays.saveChoice(displayFile
 
 function send(name) { if (win && !win.isDestroyed()) win.webContents.send('command', name); }
 
-// Pet choices: [id, label, enabled, label when disabled]. ponytail: Panda needs its art folder; Dragon is not made yet.
-const hasArt = (pet) => fs.existsSync(path.join(ROOT, 'assets', 'sprites', pet, 'sit.png'));
-const PETS = [['cat', 'Cat', true], ['panda', 'Panda', hasArt('panda'), 'Panda (art coming soon)'], ['dragon', 'Dragon', false, 'Dragon (coming soon)']];
+// Pet choices: [id, label, enabled, label when disabled]. ponytail: Panda needs its art folder; Dragon too.
+const hasArt = (pet) => ['sit.png', 'manifest.json'].every((f) => fs.existsSync(path.join(ROOT, 'assets', 'sprites', pet, f)));
+const PETS = [['cat', 'Cat', true], ['panda', 'Panda', hasArt('panda'), 'Panda (art coming soon)'], ['dragon', 'Dragon', hasArt('dragon'), 'Dragon (art coming soon)']];
 
 function buildMenu() {
   if (!tray || tray.isDestroyed()) return;

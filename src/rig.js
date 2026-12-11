@@ -65,7 +65,7 @@ export function rigPose(meta, kind, ph, m, adj) {
   return ORDER.map((n) => ({ n, ...out[n] }));
 }
 
-function variant(r, n, deg, sc) { // part n rotated deg (nearest-neighbour) and scaled to device px, pivot at the canvas centre
+export function variant(r, n, deg, sc) { // part n rotated deg (nearest-neighbour) and scaled to device px, pivot at the canvas centre
   if (r.sc !== sc) { r.cache.clear(); r.sc = sc; }
   const key = n + '|' + deg;
   let v = r.cache.get(key);

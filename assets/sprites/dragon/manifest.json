@@ -1,0 +1,127 @@
+{
+ "sit": {
+  "w": 168,
+  "h": 198,
+  "anchorX": 106,
+  "anchorY": 197
+ },
+ "walk": {
+  "w": 226,
+  "h": 165,
+  "anchorX": 150,
+  "anchorY": 164
+ },
+ "sleep": {
+  "w": 187,
+  "h": 124,
+  "anchorX": 86,
+  "anchorY": 123
+ },
+ "stretch": {
+  "w": 204,
+  "h": 218,
+  "anchorX": 50,
+  "anchorY": 217
+ },
+ "groom": {
+  "w": 161,
+  "h": 184,
+  "anchorX": 86,
+  "anchorY": 183
+ },
+ "pounce": {
+  "w": 234,
+  "h": 168,
+  "anchorX": 37,
+  "anchorY": 167
+ },
+ "scared": {
+  "w": 194,
+  "h": 216,
+  "anchorX": 105,
+  "anchorY": 215
+ },
+ "play": {
+  "w": 173,
+  "h": 201,
+  "anchorX": 94,
+  "anchorY": 200
+ },
+ "backwalk": {
+  "w": 238,
+  "h": 197,
+  "anchorX": 118,
+  "anchorY": 196,
+  "frames": 4
+ },
+ "frontwalk": {
+  "w": 206,
+  "h": 184,
+  "anchorX": 99,
+  "anchorY": 183,
+  "frames": 4
+ },
+ "backsit": {
+  "w": 120,
+  "h": 198,
+  "anchorX": 75,
+  "anchorY": 197,
+  "frames": 1
+ },
+ "turn": {
+  "w": 248,
+  "h": 184,
+  "anchorX": 78,
+  "anchorY": 183,
+  "frames": 4
+ },
+ "jump": {
+  "w": 240,
+  "h": 206,
+  "anchorX": 119,
+  "anchorY": 205,
+  "frames": 4
+ },
+ "eat": {
+  "w": 276,
+  "h": 191,
+  "anchorX": 157,
+  "anchorY": 190,
+  "frames": 8
+ },
+ "climb": {
+  "w": 182,
+  "h": 288,
+  "anchorX": 56,
+  "anchorY": 287,
+  "frames": 4
+ },
+ "climbreach": {
+  "w": 182,
+  "h": 288,
+  "anchorX": 67,
+  "anchorY": 287,
+  "frames": 1
+ },
+ "climbledge": {
+  "w": 227,
+  "h": 252,
+  "anchorX": 5,
+  "anchorY": 251,
+  "frames": 1
+ },
+ "jumpdown": {
+  "w": 195,
+  "h": 206,
+  "anchorX": 134,
+  "anchorY": 205,
+  "frames": 1
+ },
+ "land": {
+  "w": 191,
+  "h": 168,
+  "anchorX": 95,
+  "anchorY": 167,
+  "frames": 1
+ }
+}

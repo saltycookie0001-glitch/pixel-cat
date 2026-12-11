@@ -1,0 +1,13 @@
+{
+ "eat": {
+  "frames": 8,
+  "fps": 10,
+  "loop": false,
+  "headMoves": false,
+  "events": {},
+  "contactPoint": [
+   230,
+   159
+  ]
+ }
+}

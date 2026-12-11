@@ -11,7 +11,7 @@ const CLIMB = { minRise: 24, speed: 22, maxT: 7, ledgeT: 0.4, ledgeDrop: 0.35, r
 const HOP = { wind: [0.4, 0.8], crouch: 0.07, wiggle: 0.7 }; // anticipation before a hop: duration range (s), crouch depth, wiggle amplitude (px)
 const FALL = { up: 120 }; // take-off speed (units/s, upwards) of a jump down; it falls from there under gravity
 
-const PERCH_OK = new Set(['sit', 'groom', 'stretch', 'sleep', 'pet', 'grumpy', 'annoyed', 'hop', 'look', 'walk', 'climb', 'pounce']); // anything else first jumps down to the ground
+const PERCH_OK = new Set(['sit', 'groom', 'stretch', 'sleep', 'pet', 'grumpy', 'annoyed', 'hop', 'look', 'walk', 'climb', 'pounce', 'fly', 'fire']); // anything else first jumps down to the ground
 export const canPerch = (name) => PERCH_OK.has(name);
 
 // Called with every probe result (and on layout). Keeps a perched cat glued to its icon, or drops it when the icon is gone.

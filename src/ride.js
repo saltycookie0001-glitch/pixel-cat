@@ -59,7 +59,8 @@ export function rideStep(g, dt) {
     if (c.state === 'walk' && w) p.off = c.x - w.l; // she walks along the top edge: remember where
     if (!w || w.id !== p.id || !usable(g, w)) drop(g, c);
     else {
-      const m = margin(g), tx = clamp(w.l + p.off, Math.max(w.l, m) + 14, Math.min(w.r, g.W - m) - 14), a = 1 - Math.exp(-RIDE.follow * dt);
+      const m = margin(g); p.off ??= c.x - w.l; // a perch that never got its offset (landed by flying): sit where she is
+      const tx = clamp(w.l + p.off, Math.max(w.l, m) + 14, Math.min(w.r, g.W - m) - 14), a = 1 - Math.exp(-RIDE.follow * dt);
       c.x += (tx - c.x) * a; c.y += (w.t - c.y) * a; // smooth: the window can jump when the user drags it
       p.t = w.t; p.l = w.l; p.r = w.r;
     }

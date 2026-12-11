@@ -18,6 +18,7 @@ const NATIVE = { stretch: -1, scared: -1, play: -1 };
 export const flipped = (pose, face) => face !== (NATIVE[pose] ?? NATIVE_FACING);
 
 import { drawRig, hitRig } from './rig.js';
+import { drawFly, hitFly } from './flyrig.js';
 
 const alphaCache = new WeakMap();
 export function alphaOf(img) {
@@ -137,13 +138,13 @@ export class Cat {
 
   rigOf(sprites) { // cut-out walk (rig.js); frame art otherwise. The stand lead (gait.js) is drawn by the rig too: no pop between art and rig
     const stand = this.pin && this.pin[0] === 'turn' && this.pin[1] === 0;
-    return (this.pose === 'walk' || stand) && sprites.rig?.ok ? sprites.rig : null;
+    return (this.pose === 'walk' || stand || (this.pose === 'fly' && sprites.rig?.fly)) && sprites.rig?.ok ? sprites.rig : null; // 'fly': the dragon's flight rig (flyrig.js)
   }
 
   rig_(ctx, rg, flip, cx, cy, sx, sy) {
     ctx.save(); ctx.translate(cx, cy);
     if (flip) ctx.scale(-1, 1);
-    ctx.scale(sx, sy); drawRig(ctx, rg, this, this.sc); ctx.restore();
+    ctx.scale(sx, sy); (this.pose === 'fly' ? drawFly : drawRig)(ctx, rg, this, this.sc); ctx.restore();
   }
 
   layer(ctx, f, flip, cx, cy, sx, sy) {
@@ -167,7 +168,7 @@ export class Cat {
     const rg = this.fade >= 0.6 && this.rigOf(sprites);
     if (rg) { // the rig is drawn: test its parts, not the frame art
       const k = this.sc * this.sx * this.zs, l = this.sc * this.sy * this.zs, lx = (wx * P - (this.x + this.ox) * P) / k;
-      return hitRig(rg, this, flipped(this.pose, this.face) ? -lx : lx, (wy * P - (gy - this.z + this.bobY) * P) / l, alphaOf);
+      return (this.pose === 'fly' ? hitFly : hitRig)(rg, this, flipped(this.pose, this.face) ? -lx : lx, (wy * P - (gy - this.z + this.bobY) * P) / l, alphaOf);
     }
     const f = this.frame(sprites[this.pose] || sprites.sit), img = f.img;
     if (!img || this.fade < 0.6) return false;

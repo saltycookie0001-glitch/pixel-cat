@@ -5,6 +5,7 @@ import { floorMin, surfacesOf, project, hopTo } from './legs.js';
 
 export function carryStart(g, p) {
   const c = g.cat;
+  if (c.fly) { c.y -= c.z; c.fly = c.fp = null; } // grabbed in the air: the hand holds it where it hangs (y becomes the feet's height, not the floor line)
   c.y = Math.max(floorMin(g), c.y + (c.bobY || 0)); c.bobY = 0; // grabbed on a wall or the stalk: the hand holds her where she hangs, not at the floor line below
   c.hop = c.cl = c.rideTo = c.perch = null; c.z = c.vz = c.vx = c.vy = 0; // whatever she was doing: the hand wins
   setState(g, 'carry', { off: { x: c.x - p.x, y: c.y - p.y } });

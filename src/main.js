@@ -30,6 +30,9 @@ import { rideStep, goRide, rideOk } from './ride.js';
 import { loadStalk, layoutStalk, drawStalk } from './stalk.js';
 import { STALKCLIMB, goStalk } from './stalkclimb.js';
 import { DRAW_MS, isStill } from './framerate.js';
+import { FLYSTATE, goFly } from './fly.js';
+import { FIRESTATE, goFire, initFire, stepFire, drawFire, flamesOn } from './dragonfire.js';
+import { loadFlyArt } from './flyrig.js';
 
 const STEP = 1 / 60;
 const canvas = document.getElementById('stage');
@@ -48,7 +51,7 @@ if (saved.t) { driftStats(stats, false, false, Math.min((Date.now() - saved.t) /
 const sound = new Sound();
 sound.quiet = saved.quiet;
 const sprites = makeSprites();
-addStates(WALK); addStates(ROAM); addStates(HOUSE); addStates(HOME); addStates(CARRY); addStates(STALKCLIMB); // walk (surfaces), desktop-only states: hop, rummage, enter, chore, carry
+addStates(WALK); addStates(ROAM); addStates(HOUSE); addStates(HOME); addStates(CARRY); addStates(STALKCLIMB); addStates(FLYSTATE); addStates(FIRESTATE); // walk (surfaces), desktop-only states: hop, rummage, enter, chore, carry
 const g = {
   W: 0, H: 0, P: 4, gy: 0, time: 0, sprites, audio: sound, fx: new Particles(), scene: desktop ? new DesktopScene() : new Scene(), desktop, groundOff: desktop ? 0 : 3, exactH: 0, icons: [], iconRaw: null, junk: null,
   cat: new Cat(stats, 100), ball: makeBall(60, 20), laser: { on: false, vis: false, x: 0, y: 0, hit: 0 },
@@ -57,7 +60,7 @@ const g = {
 g.ball.onBounce = (v) => sound.thud(v);
 const blinker = g.blinker = new Blinker();
 g.cat.sprites = sprites;
-if (location.search.includes('debug')) window.__pixelCat = { g, fill, goRide, rideOk, setState, stats, climb, rummage, step, goHome, goRoof, goBowl, goPost, surfacesOf, curSurf, carryStart, carryEnd, render, goStalk: (rise) => goStalk(g, g.cat, rise) }; // test hook
+if (location.search.includes('debug')) window.__pixelCat = { g, fill, goRide, rideOk, setState, stats, climb, rummage, step, goHome, goRoof, goBowl, goPost, surfacesOf, curSurf, carryStart, carryEnd, render, goStalk: (rise) => goStalk(g, g.cat, rise), goFly: (plan) => goFly(g, g.cat, plan), goFire: () => goFire(g, g.cat) }; // test hook
 
 const ui = createUI({
   feed() { sound.tick(); feed(); },
@@ -146,6 +149,7 @@ g.ball.x = g.W * 0.75;
 
 if (desktop) loadHouse(g);
 if (desktop && PET.stalk) loadStalk(g); // the panda's bamboo stalk
+initFire(g); // the dragon's flames (flame.js)
 if (desktop) initCloud(g, { dismissed, act: (a) => window.desktopPet.updateAction(a), onDismiss: (v) => { dismissed = v; persist(); } });
 bindInput(canvas, g, { carryStart: (p) => carryStart(g, p), carryEnd: () => carryEnd(g), gesture, catClick: () => onCatClick(g), houseHit: (p) => houseHit(g, p), houseClick: () => houseClick(g), cloudHit: (p) => cloudHit(g, p), cloudClick: (w) => cloudClick(g, w) });
 if (desktop) {
@@ -165,7 +169,7 @@ function step(dt) {
   blinker.update(g, dt);
   if (desktop) nudgeBall(g);
   stepBall(g.ball, dt, { W: g.W, ground: g.gy + g.groundOff });
-  g.fx.update(dt);
+  g.fx.update(dt); stepFire(g, dt);
   if (g.junk && (g.junk.age += dt) > 25) g.junk = null;
   g.laser.hit = Math.max(0, g.laser.hit - dt);
   sound.setPurr(g.cat.purring);
@@ -191,6 +195,7 @@ function render(t) {
     if (g.junk) drawJunk(ctx, P, g.junk);
   }
   g.cat.draw(ctx, P, sprites, g.cat.y, t);
+  drawFire(ctx, g); // flames and fireballs: drawn only, never a hit target
   if (!g.boost) drawHouseFront(ctx, P, g);
   if (!g.boost) drawBall(ctx, P, g.ball, g.gy + g.groundOff);
   if (!(g.laser.hit > 0 && Math.floor(t * 20) % 2)) drawLaser(ctx, P, g.laser, t);
@@ -210,7 +215,7 @@ function frame(now) {
     if (n === 6 * SPEED) acc = 0;
     // Desktop pet idles on the taskbar all day: cap drawing at ~30 fps to save CPU (simulation still steps at 60 Hz).
     // ponytail: ~30 fps while something moves, ~15 fps when the cat sits/sleeps (the full-screen transparent window is costly to repaint); upgrade: draw only dirty rects.
-    const idle = isStill(g.cat, g.fx, g.ball, g.laser); // after stepping: the state may have changed
+    const idle = isStill(g.cat, g.fx, g.ball, g.laser, flamesOn(g)); // after stepping: the state may have changed
     if (!desktop || now - lastDraw >= (idle ? DRAW_MS.still : DRAW_MS.moving)) { render(now / 1000); lastDraw = now; }
   } catch (e) { if (!frame.failed) { frame.failed = true; console.error('[pixelcat] frame error (logged once)', e); } }
 }
@@ -232,6 +237,7 @@ let tries = 0;
   const ok = await loadSprites(sprites, tries > 0);
   const frags = await loadAnims(sprites, tries > 0 ? '?v=' + Date.now() : ''); // optional multi-frame animations, picked up as they appear
   await loadRig(sprites, tries > 0 ? '?v=' + Date.now() : ''); // cut-out walk parts (optional)
+  if (PET.fly) await loadFlyArt(sprites, tries > 0 ? '?v=' + Date.now() : ''); // the dragon's wings (flyrig.js)
   layout();
   if ((!ok || frags < 3) && ++tries < 120) setTimeout(loadArt, ok ? 30000 : 5000);
 })();

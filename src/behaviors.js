@@ -13,6 +13,7 @@ import { noseOff, startEat, eatPose } from './eating.js';
 import { turnTo, FAST } from './turning.js';
 import { gaitPose } from './gait.js';
 import { rigAdvance } from './rig.js';
+import { flyIntercept } from './fly.js';
 
 export const GRAV = 520;
 const STRIDE = 0.8; // fraction of sprite width covered per walk cycle
@@ -20,7 +21,7 @@ const TURN = { min: 40, rest: 12 }; // reversing: only when the target is furthe
 const WALK = { accel: 110, brake: 260, slowT: 0.45, minSpeed: 9, wind: [0.4, 0.8] }; // ease in/out: accel/brake in units/s^2, start slowing slowT s before the target
 const POSE = { sit: 'sit', walk: 'walk', groom: 'groom', stretch: 'stretch', sleep: 'sleep', pounce: 'pounce', scared: 'scared',
   eat: 'sit', pet: 'sit', grumpy: 'sit', annoyed: 'sit', look: 'sit', stalk: 'walk', crouch: 'sit', bat: 'play' }; // crouch/windup use the low sit pose (the pounce sprite is a mid-air leap)
-const BUSY = new Set(['pounce', 'bat', 'crouch', 'pet', 'eat', 'scared', 'grumpy', 'annoyed', 'hop', 'climb', 'rummage', 'enter', 'leave', 'hide', 'chore', 'carry', 'bamboo']);
+const BUSY = new Set(['pounce', 'bat', 'crouch', 'pet', 'eat', 'scared', 'grumpy', 'annoyed', 'hop', 'climb', 'rummage', 'enter', 'leave', 'hide', 'chore', 'carry', 'bamboo', 'fly', 'fire']);
 const ENTER = { ...BALL_ENTER }, UPDATE = { ...BALL_UPDATE };
 export const margin = (g) => (g.desktop ? 20 : clamp(g.W * 0.07, 14, 24)); // desktop: half a wide pose + edge room
 
@@ -29,6 +30,8 @@ export function addStates(s) { Object.assign(ENTER, s.enter); Object.assign(UPDA
 
 export function setState(g, name, o = {}) {
   const c = g.cat;
+  if (c.fly && name !== 'fly' && flyIntercept(g, c, name, o)) return; // in the air: land first (fly.js)
+  if (c.fi && name !== 'fire') c.fi = null; // a dragon's fire is over when anything else starts (a click, a drag, a landing)
   if (c.state === 'hop' && name !== 'hop' && c.hop && c.hop.wind === undefined && !c.hop.done) return abortHop(g, c, () => setState(g, name, o)); // in the air: land first
   if ((c.state === 'climb' && c.cl || c.state === 'bamboo') && c.bobY < -8 && name !== 'hop' && name !== 'carry') { // cut short on the wall: fall from where she hangs (no pop to the ground)
     c.y = Math.max(floorMin(g), c.y + c.bobY); c.cl = null; c.bobY = 0;
@@ -64,7 +67,7 @@ export function updateCat(g, dt) {
   UPDATE[c.state](g, c, dt);
   c.idle = BUSY.has(c.state) || isActive(c) ? 0 : c.idle + dt;
   c.purring = c.state === 'pet' || (c.state === 'sleep' && g.petting) || g.time < (c.purrUntil ?? 0);
-  if (c.z > 0 || c.vz > 0) { // vertical motion + landing
+  if ((c.z > 0 || c.vz > 0) && !c.fly) { // vertical motion + landing (a flying pet sets its own z)
     c.vz -= GRAV * dt; c.z += c.vz * dt;
     if (c.z <= 0) land(g, c, -c.vz);
   }

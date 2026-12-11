@@ -86,6 +86,15 @@ test('save: one v2 setItem keeps the other pet; the cat record and prefs are mir
   expect(load('cat').mood).toBe(50); expect(load('panda').mood).toBe(1.3);
   save('dragon-x', { mood: 1, energy: 1, hunger: 1, appetite: 1 }, true, null); expect(JSON.parse(d[KEY]).pets['dragon-x']).toBeUndefined();
 });
+test('save: dragon round-trips and never touches the pixel-cat-v1 mirror', () => {
+  const { d } = fakeLS({ [LEGACY]: JSON.stringify(OLD) }), traits = { playful: 0.1, lazy: 0.2, cuddly: 0.3, curious: 0.4 };
+  const before = d[LEGACY];
+  save('dragon', { mood: 33, energy: 44, hunger: 55, appetite: 66 }, true, traits, true, '2.0.1');
+  expect(load('dragon')).toMatchObject({ mood: 33, energy: 44, hunger: 55, appetite: 66, traits });
+  expect(JSON.parse(d[KEY]).pets.dragon.mood).toBe(33); expect(load('cat').mood).toBe(11); // the cat record is unchanged
+  expect(JSON.parse(d[LEGACY])).toMatchObject({ mood: 11, energy: 22, hunger: 33, appetite: 44, t: 123 }); // mirror keeps the cat stats (only shared prefs follow)
+  expect(Object.keys(JSON.parse(d[LEGACY])).sort()).toEqual(Object.keys(JSON.parse(before)).sort());
+});
 test('save: with no cat record and no legacy key, the legacy key is not created', () => {
   const { d } = fakeLS(); save('panda', { mood: 1, energy: 2, hunger: 3, appetite: 4 }, true, null);
   expect(d[KEY]).toBeDefined(); expect(d[LEGACY]).toBeUndefined();
@@ -222,14 +231,21 @@ test('rig art: rig.json describes every part with joints inside the part', async
 
 import { PETS, pickPet, meowPool, clipUrl } from '../src/pets.js';
 test('pets: unknown or disabled choices give the cat; panda has its own folders', () => {
-  expect(pickPet('panda').id).toBe('panda'); expect(pickPet('dragon').id).toBe('cat'); expect(pickPet('x').id).toBe('cat'); expect(pickPet(null).id).toBe('cat');
+  expect(pickPet('panda').id).toBe('panda'); expect(pickPet('dragon').id).toBe('dragon'); expect(pickPet('x').id).toBe('cat'); expect(pickPet(null).id).toBe('cat');
   expect(PETS.cat.base).toBe('assets/sprites/'); expect(PETS.panda.base).toBe('assets/sprites/panda/');
 });
 test('pets: clip urls and meow pools use the same kinds for every pet', () => {
   expect(clipUrl(PETS.cat, 'a')).toBe('assets/sounds/meow_a.wav'); expect(clipUrl(PETS.cat, 'hungry')).toBe('assets/sounds/hungry.wav');
-  expect(clipUrl(PETS.panda, 'g')).toBe('assets/sounds/panda/panda_g.wav'); expect(clipUrl(PETS.panda, 'hungry')).toBe('assets/sounds/panda/panda_hungry.wav'); expect(clipUrl(PETS.dragon, 'a')).toBeNull();
+  expect(clipUrl(PETS.panda, 'g')).toBe('assets/sounds/panda/panda_g.wav'); expect(clipUrl(PETS.panda, 'hungry')).toBe('assets/sounds/panda/panda_hungry.wav'); expect(clipUrl(PETS.dragon, 'a')).toBe('assets/sounds/dragon/dragon_a.wav'); expect(clipUrl(PETS.dragon, 'hungry')).toBe('assets/sounds/dragon/dragon_hungry.wav'); expect(PETS.dragon.stalk).toBeUndefined();
   const have = ['a', 'c', 'f', 'hungry'];
   expect(meowPool('click', have)).toEqual(['a', 'c', 'f']); expect(meowPool('soft', have)).toEqual(['f', 'c']); expect(meowPool('hungry', have)).toEqual(['hungry']); expect(meowPool('short', [])).toEqual([]);
+});
+
+test('dragon: art folder has the base poses, rig, anims and clips', async () => {
+  const root = new URL('../', import.meta.url), man = await Bun.file(new URL('assets/sprites/dragon/manifest.json', root)).json();
+  for (const n of ['sit', 'walk', 'sleep', 'stretch', 'groom', 'pounce', 'scared', 'play', 'backsit', 'turn', 'jump', 'eat', 'climb', 'climbreach', 'climbledge', 'jumpdown', 'land']) expect(man[n]?.h).toBeGreaterThan(50);
+  for (const f of ['sit.png', 'rig/rig.json', 'anim/climb_3.png', 'anim/backsit_0.png', 'anim/eat_7.png', 'anim/views.json', 'anim/climb.json', 'house.png', 'house.json']) expect(await Bun.file(new URL('assets/sprites/dragon/' + f, root)).exists()).toBe(true);
+  for (const k of Object.values(PETS.dragon.sounds.clips)) expect(await Bun.file(new URL('assets/sounds/dragon/' + k + '.wav', root)).exists()).toBe(true);
 });
 
 import { stalkPlan, stalkRise, hangX, wallX, STALK } from '../src/stalk.js';

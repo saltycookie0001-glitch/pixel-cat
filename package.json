@@ -1,6 +1,6 @@
 {
   "name": "pixel-cat",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -19,7 +19,7 @@
     "electron-builder": "^26.18.0"
   },
   "main": "desktop/main.cjs",
-  "description": "Pixel Pet: a pixel pet (cat, panda) that lives on your desktop",
+  "description": "Pixel Pet: a pixel pet (cat, panda, dragon) that lives on your desktop",
   "author": "Pixel Pet",
   "build": {
     "appId": "com.pixelcat.desktop",

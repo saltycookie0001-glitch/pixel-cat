@@ -27,6 +27,9 @@ import { newTraits } from './brain.js';
 import { catchUp, tickAppetite } from './rhythm.js';
 import { PET, labelPet } from './pets.js';
 import { rideStep, goRide, rideOk } from './ride.js';
+import { loadStalk, layoutStalk, drawStalk } from './stalk.js';
+import { STALKCLIMB, goStalk } from './stalkclimb.js';
+import { DRAW_MS, isStill } from './framerate.js';
 
 const STEP = 1 / 60;
 const canvas = document.getElementById('stage');
@@ -45,7 +48,7 @@ if (saved.t) { driftStats(stats, false, false, Math.min((Date.now() - saved.t) /
 const sound = new Sound();
 sound.quiet = saved.quiet;
 const sprites = makeSprites();
-addStates(WALK); addStates(ROAM); addStates(HOUSE); addStates(HOME); addStates(CARRY); // walk (surfaces), desktop-only states: hop, rummage, enter, chore, carry
+addStates(WALK); addStates(ROAM); addStates(HOUSE); addStates(HOME); addStates(CARRY); addStates(STALKCLIMB); // walk (surfaces), desktop-only states: hop, rummage, enter, chore, carry
 const g = {
   W: 0, H: 0, P: 4, gy: 0, time: 0, sprites, audio: sound, fx: new Particles(), scene: desktop ? new DesktopScene() : new Scene(), desktop, groundOff: desktop ? 0 : 3, exactH: 0, icons: [], iconRaw: null, junk: null,
   cat: new Cat(stats, 100), ball: makeBall(60, 20), laser: { on: false, vis: false, x: 0, y: 0, hit: 0 },
@@ -54,7 +57,7 @@ const g = {
 g.ball.onBounce = (v) => sound.thud(v);
 const blinker = g.blinker = new Blinker();
 g.cat.sprites = sprites;
-if (location.search.includes('debug')) window.__pixelCat = { g, fill, goRide, rideOk, setState, stats, climb, rummage, step, goHome, goRoof, goBowl, goPost, surfacesOf, curSurf, carryStart, carryEnd, render }; // test hook
+if (location.search.includes('debug')) window.__pixelCat = { g, fill, goRide, rideOk, setState, stats, climb, rummage, step, goHome, goRoof, goBowl, goPost, surfacesOf, curSurf, carryStart, carryEnd, render, goStalk: (rise) => goStalk(g, g.cat, rise) }; // test hook
 
 const ui = createUI({
   feed() { sound.tick(); feed(); },
@@ -130,7 +133,7 @@ function layout() {
   } else { g.cat.x = W * 0.4; g.cat.y = g.gy; }
   if (!desktop) g.cat.y = g.gy;
   if (desktop && g.iconRaw) setIcons(g, g.iconRaw); // cssU may have changed
-  if (desktop) layoutHouse(g);
+  if (desktop) { layoutHouse(g); layoutStalk(g); }
   g.ball.x = clamp(g.ball.x, g.ball.r, W - g.ball.r);
   g.cat.x = clamp(g.cat.x, 20, W - 20);
   ctx.imageSmoothingEnabled = false;
@@ -141,6 +144,7 @@ resetYarn();
 g.ball.x = g.W * 0.75;
 
 if (desktop) loadHouse(g);
+if (desktop && PET.stalk) loadStalk(g); // the panda's bamboo stalk
 if (desktop) initCloud(g, { dismissed, act: (a) => window.desktopPet.updateAction(a), onDismiss: (v) => { dismissed = v; persist(); } });
 bindInput(canvas, g, { carryStart: (p) => carryStart(g, p), carryEnd: () => carryEnd(g), gesture, catClick: () => onCatClick(g), houseHit: (p) => houseHit(g, p), houseClick: () => houseClick(g), cloudHit: (p) => cloudHit(g, p), cloudClick: (w) => cloudClick(g, w) });
 if (desktop) {
@@ -178,6 +182,7 @@ function render(t) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   g.scene.draw(ctx);
   g.scene.drawMotes(ctx, t);
+  drawStalk(ctx, P, g); // panda only: behind everything else
   if (!g.boost) { // while the pet window sits above a ridden window only the cat is drawn (the house and toys belong on the desktop layer)
     drawHouse(ctx, P, g);
     drawCloud(ctx, P, g);
@@ -204,8 +209,8 @@ function frame(now) {
     if (n === 6 * SPEED) acc = 0;
     // Desktop pet idles on the taskbar all day: cap drawing at ~30 fps to save CPU (simulation still steps at 60 Hz).
     // ponytail: ~30 fps while something moves, ~15 fps when the cat sits/sleeps (the full-screen transparent window is costly to repaint); upgrade: draw only dirty rects.
-    const c = g.cat, still = Math.abs(c.vx) + Math.abs(c.vy) < 1 && c.z === 0 && !g.fx.list.length && g.ball.speed < 1 && !g.ball.drag && !g.laser.on;
-    if (!desktop || now - lastDraw >= (still ? 66 : 32)) { render(now / 1000); lastDraw = now; }
+    const idle = isStill(g.cat, g.fx, g.ball, g.laser); // after stepping: the state may have changed
+    if (!desktop || now - lastDraw >= (idle ? DRAW_MS.still : DRAW_MS.moving)) { render(now / 1000); lastDraw = now; }
   } catch (e) { if (!frame.failed) { frame.failed = true; console.error('[pixelcat] frame error (logged once)', e); } }
 }
 

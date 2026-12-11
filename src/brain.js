@@ -6,6 +6,7 @@ import { climb, rummage, rummageSpot } from './roam.js';
 import { canStand, surfacesOf, project } from './legs.js';
 import { homeOk, roofOk, goHome, goRoof, goBowl, goPost, goBowlWait } from './house.js';
 import { rideOk, goRide } from './ride.js';
+import { stalkScore, goStalk } from './stalkclimb.js';
 import { hourNow, sleepNudge, zoomNudge, HUNGRY } from './rhythm.js';
 
 export const newTraits = () => {
@@ -77,6 +78,7 @@ const ACTIONS = {
   beg: [(g, c) => (!homeOk(g) || c.cd.beg > 0 || c.perch || g.bowl || c.stats.appetite < HUNGRY ? 0 : 12 + (c.stats.appetite - HUNGRY) * 1.2), goBowlWait],
   ride: [(g, c, T) => (rideOk(g, c) ? 40 + T.curious * 20 : 0), goRide], // Windows only: sit on the foreground window's top edge (rare: long cooldown)
   post: [(g, c, T) => (!homeOk(g) || c.cd.house > 0 || c.perch || c.stats.energy < 30 ? 0 : 7 + T.playful * 20), goPost],
+  bamboo: [stalkScore, (g, c) => goStalk(g, c)], // panda only (needs the stalk art, pets.js flag)
   followCursor: [(g, c, T) => (c.cd.follow > 0 || !pointerNear(g, 260) ? 0 : T.cuddly * 50), follow],
 };
 

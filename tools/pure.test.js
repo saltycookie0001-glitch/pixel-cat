@@ -2,6 +2,7 @@
 import { test, expect } from 'bun:test';
 import { load } from '../src/storage.js';
 import { hourNow, sleepNudge, zoomNudge, catchUp, tickAppetite, windowGlow, MAX_AWAY_S, RISE_PER_S } from '../src/rhythm.js';
+import { isStill, DRAW_MS } from '../src/framerate.js';
 import { BASE, scaleGeo, houseGeo } from '../src/housegeo.js';
 import { buildSurfaces, project, link, plans, route } from '../src/surfaces.js';
 
@@ -154,4 +155,35 @@ test('pets: clip urls and meow pools use the same kinds for every pet', () => {
   expect(clipUrl(PETS.panda, 'g')).toBe('assets/sounds/panda/panda_g.wav'); expect(clipUrl(PETS.panda, 'hungry')).toBe('assets/sounds/panda/panda_hungry.wav'); expect(clipUrl(PETS.dragon, 'a')).toBeNull();
   const have = ['a', 'c', 'f', 'hungry'];
   expect(meowPool('click', have)).toEqual(['a', 'c', 'f']); expect(meowPool('soft', have)).toEqual(['f', 'c']); expect(meowPool('hungry', have)).toEqual(['hungry']); expect(meowPool('short', [])).toEqual([]);
+});
+
+import { stalkPlan, stalkRise, hangX, wallX, STALK } from '../src/stalk.js';
+const SM = JSON.parse(await Bun.file(new URL('../assets/sprites/panda/stalk.json', import.meta.url)).text());
+test('stalk: tiles reach the screen top, sprigs sit every Nth tile', () => {
+  for (const gy of [300, 540.5, 1040]) {
+    const p = stalkPlan(gy, SM);
+    expect(p.tiles[0]).toBe(SM.baseH + SM.tile); expect(p.tiles.at(-1)).toBeGreaterThanOrEqual(gy); expect(p.tiles.at(-2)).toBeLessThan(gy);
+    expect(p.sprigs.length).toBeGreaterThan(1);
+    expect(p.sprigs[1].up - p.sprigs[0].up).toBe(SM.tile * SM.sprigEvery);
+    expect(p.sprigs.every((s) => gy - s.up > 0)).toBe(true);
+  }
+  expect(SM.wall).toBeGreaterThan(SM.trunk); expect(SM.w * 2).toBeLessThanOrEqual(28); expect(wallX(SM)).toBe(STALK.x0 + SM.wall);
+});
+test('stalk: the climb height keeps the head on screen; hang x puts the paws on the trunk', () => {
+  expect(stalkRise(540, 49, 0)).toBe(STALK.minRise); expect(stalkRise(540, 49, 1)).toBe(540 - 49 - STALK.margin); expect(stalkRise(540, 49, 9)).toBe(540 - 49 - STALK.margin);
+  expect(stalkRise(70, 49, 0.5)).toBeNull();
+  expect(hangX(16, 11.7)).toBeCloseTo(26.7); expect(hangX(16, 11.7, 0)).toBeCloseTo(27.7);
+});
+test('framerate: still means nothing fast moves; sleeping z particles alone stay still', () => {
+  const c = { vx: 0, vy: 0, z: 0 }, ball = { speed: 0, drag: false }, laser = { on: false };
+  expect(isStill(c, { list: [] }, ball, laser)).toBe(true);
+  expect(isStill(c, { list: [{ k: 'z' }, { k: 'z' }] }, ball, laser)).toBe(true);
+  expect(isStill(c, { list: [{ k: 'z' }, { k: 'heart' }] }, ball, laser)).toBe(false);
+  expect(isStill({ ...c, vx: 2 }, { list: [] }, ball, laser)).toBe(false);
+  expect(isStill({ ...c, z: 3 }, { list: [] }, ball, laser)).toBe(false);
+  for (const o of [{ state: 'bamboo' }, { state: 'carry' }, { cl: {} }, { bobY: -20 }]) expect(isStill({ ...c, ...o }, { list: [] }, ball, laser)).toBe(false);
+  expect(isStill(c, { list: [] }, { speed: 5, drag: false }, laser)).toBe(false);
+  expect(isStill(c, { list: [] }, { speed: 0, drag: true }, laser)).toBe(false);
+  expect(isStill(c, { list: [] }, ball, { on: true })).toBe(false);
+  expect(DRAW_MS.still).toBeGreaterThan(DRAW_MS.moving);
 });

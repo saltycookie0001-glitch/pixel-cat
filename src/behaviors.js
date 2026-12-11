@@ -20,7 +20,7 @@ const TURN = { min: 40, rest: 12 }; // reversing: only when the target is furthe
 const WALK = { accel: 110, brake: 260, slowT: 0.45, minSpeed: 9, wind: [0.4, 0.8] }; // ease in/out: accel/brake in units/s^2, start slowing slowT s before the target
 const POSE = { sit: 'sit', walk: 'walk', groom: 'groom', stretch: 'stretch', sleep: 'sleep', pounce: 'pounce', scared: 'scared',
   eat: 'sit', pet: 'sit', grumpy: 'sit', annoyed: 'sit', look: 'sit', stalk: 'walk', crouch: 'sit', bat: 'play' }; // crouch/windup use the low sit pose (the pounce sprite is a mid-air leap)
-const BUSY = new Set(['pounce', 'bat', 'crouch', 'pet', 'eat', 'scared', 'grumpy', 'annoyed', 'hop', 'climb', 'rummage', 'enter', 'leave', 'hide', 'chore', 'carry']);
+const BUSY = new Set(['pounce', 'bat', 'crouch', 'pet', 'eat', 'scared', 'grumpy', 'annoyed', 'hop', 'climb', 'rummage', 'enter', 'leave', 'hide', 'chore', 'carry', 'bamboo']);
 const ENTER = { ...BALL_ENTER }, UPDATE = { ...BALL_UPDATE };
 export const margin = (g) => (g.desktop ? 20 : clamp(g.W * 0.07, 14, 24)); // desktop: half a wide pose + edge room
 
@@ -30,7 +30,7 @@ export function addStates(s) { Object.assign(ENTER, s.enter); Object.assign(UPDA
 export function setState(g, name, o = {}) {
   const c = g.cat;
   if (c.state === 'hop' && name !== 'hop' && c.hop && c.hop.wind === undefined && !c.hop.done) return abortHop(g, c, () => setState(g, name, o)); // in the air: land first
-  if (c.state === 'climb' && c.cl && c.bobY < -8 && name !== 'hop' && name !== 'carry') { // cut short on the wall: fall from where she hangs (no pop to the ground)
+  if ((c.state === 'climb' && c.cl || c.state === 'bamboo') && c.bobY < -8 && name !== 'hop' && name !== 'carry') { // cut short on the wall: fall from where she hangs (no pop to the ground)
     c.y = Math.max(floorMin(g), c.y + c.bobY); c.cl = null; c.bobY = 0;
     return fall(g, c, () => setState(g, name, o));
   }
@@ -38,6 +38,7 @@ export function setState(g, name, o = {}) {
   if (c.inHouse && !staysIn(name) && exitHouse(g, c, name, o)) return; // woke up inside: walk out of the door (home.js), then the wanted state
   if (g.debug) console.debug('[cat] t=' + g.time.toFixed(0) + ' ' + c.state + '->' + name + (o.goal ? '(' + o.goal.kind + ')' : '') + ' E' + c.stats.energy.toFixed(0) + ' H' + c.stats.hunger.toFixed(0) + ' M' + c.stats.mood.toFixed(0) + ' x' + c.x.toFixed(0));
   if (c.state === 'sleep' && name !== 'sleep') c.purring = false;
+  if (c.state === 'bamboo') c.sk = null; // left the stalk (finished, dragged, interrupted): no stale climb values
   c.state = name; c.t = 0; c.pose = POSE[name]; c.goal = o.goal || null; c.ox = 0; c.bobY = 0; c.dark = 0; c.zs = 1; c.turnWait = 0; c.vy = 0; c.gait = c.pin = null; c.gmv = c.gmv && name === 'walk'; if (c.rig) c.rig.m = 0; // legs together unless a walk step opens them
   c.synth = {}; c.hold = null; c.ev = []; c.evNext = [];
   ENTER[name]?.(g, c, o);
@@ -68,7 +69,7 @@ export function updateCat(g, dt) {
     if (c.z <= 0) land(g, c, -c.vz);
   }
   if (!Number.isFinite(c.x) || !Number.isFinite(c.vx)) { c.x = g.W / 2; c.vx = 0; } // guard
-  c.x = clamp(c.x + c.vx * dt, c.state === 'climb' ? 0 : margin(g), g.W - (c.state === 'climb' ? 0 : margin(g))); // a climber hangs flush with the screen edge
+  const wall = c.state === 'climb' || c.state === 'bamboo'; c.x = clamp(c.x + c.vx * dt, wall ? 0 : margin(g), g.W - (wall ? 0 : margin(g))); // a climber hangs flush with the screen edge
   if (g.desktop) { // y is the ground line under the cat (z is the jump height above it); it changes only in a hop/climb leg
     if (!Number.isFinite(c.y)) c.y = g.gy;
     c.y = clamp(c.y + c.vy * dt, floorMin(g), g.gy);

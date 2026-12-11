@@ -7,7 +7,7 @@ const clips = (pre, hungry) => ({ ...Object.fromEntries(KINDS.map((k) => [k, pre
 
 export const PETS = {
   cat: { id: 'cat', title: 'Cat', name: 'cat', enabled: true, base: 'assets/sprites/', sounds: { dir: 'assets/sounds/', clips: clips('meow_', 'hungry') } },
-  panda: { id: 'panda', title: 'Panda', name: 'panda', enabled: true, base: 'assets/sprites/panda/', sounds: { dir: 'assets/sounds/panda/', clips: clips('panda_', 'panda_hungry') } },
+  panda: { id: 'panda', title: 'Panda', name: 'panda', enabled: true, stalk: true, base: 'assets/sprites/panda/', sounds: { dir: 'assets/sounds/panda/', clips: clips('panda_', 'panda_hungry') } },
   dragon: { id: 'dragon', title: 'Dragon', name: 'dragon', enabled: false, base: 'assets/sprites/dragon/', sounds: { dir: 'assets/sounds/dragon/', clips: {} } }, // coming soon
 };
 

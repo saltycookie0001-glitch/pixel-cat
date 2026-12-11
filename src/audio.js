@@ -1,6 +1,7 @@
 // Cat sounds: meows are real recordings (assets/sounds); purr, munch, hiss, blips are synthesized (WebAudio).
 // Autoplay rules: the AudioContext is only created inside a user gesture (unlock()).
 import { rand } from './util.js';
+import { PET, meowPool, clipUrl } from './pets.js';
 
 const VOICE = 0.7; // the cat's own sounds (meows, hiss, purr, chirp) are 30% quieter than the rest; the call factor in _vol() applies on top
 
@@ -101,10 +102,10 @@ export class Sound {
   async _load() {
     if (this.clips) return;
     this.clips = {};
-    const names = ['meow_a', 'meow_b', 'meow_c', 'meow_d', 'meow_e', 'meow_f', 'meow_g', 'hungry'];
+    const names = Object.keys(PET.sounds.clips);
     await Promise.all(names.map(async (n) => {
       try {
-        const r = await fetch('assets/sounds/' + n + '.wav');
+        const r = await fetch(clipUrl(PET, n));
         if (r.ok) this.clips[n] = await this.ctx.decodeAudioData(await r.arrayBuffer());
       } catch { /* missing clip: that meow stays silent */ }
     }));
@@ -114,9 +115,7 @@ export class Sound {
   // kind: click (any meow) | short | soft (greeting) | hungry | angry (slowed, lower). Never the same clip twice in a row.
   meow({ kind = 'click' } = {}) {
     if (!this._ok() || !this.clips) return;
-    const all = Object.keys(this.clips);
-    let pool = kind === 'hungry' ? ['hungry'] : kind === 'short' || kind === 'soft' ? ['meow_f', 'meow_g', 'meow_c'] : all.filter((n) => n !== 'hungry');
-    pool = pool.filter((n) => this.clips[n]);
+    let pool = meowPool(kind, Object.keys(this.clips));
     if (pool.length > 1) pool = pool.filter((n) => n !== this.lastMeow);
     if (!pool.length) return;
     const name = pool[Math.floor(Math.random() * pool.length)];

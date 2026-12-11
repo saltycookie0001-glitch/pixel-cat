@@ -1,7 +1,8 @@
 // Cut-out (paper-doll) side walk: seven parts from assets/sprites/rig (tools/extract_parts.py) drawn at the cat's anchor (feet on the ground), posed by
 // the pure gaits in rigait.js. Phase advances by distance, so planted feet stay put. Parts are rotated with nearest-neighbour into a small cache.
 import { GAITS, LEGS, leg, legs, reach, bodyBob, bodyPitch, headPose, tailSway, kindFor, swing, legAngle, footY } from './rigait.js';
-const BASE = 'assets/sprites/rig/', NAMES = ['head', 'body', 'tail', 'flegN', 'flegF', 'hlegN', 'hlegF'], STEP = 1, LIM = 80, BLEND = 0.25; // variant angle step and limit (deg): 1 deg of a 95 px leg is under 0.3 css px at the paw
+import { PET } from './pets.js';
+const BASE = PET.base + 'rig/', NAMES = ['head', 'body', 'tail', 'flegN', 'flegF', 'hlegN', 'hlegF'], STEP = 1, LIM = 80, BLEND = 0.25; // variant angle step and limit (deg): 1 deg of a 95 px leg is under 0.3 css px at the paw
 const ORDER = ['hlegF', 'flegF', 'tail', 'body', 'hlegN', 'flegN', 'head'], LEG_OF = { hlN: 'hlegN', flN: 'flegN', hlF: 'hlegF', flF: 'flegF' };
 
 // Loads the parts into sprites.rig = { ok, meta, img, cache }; any missing file leaves ok false (the cat keeps the frame art).

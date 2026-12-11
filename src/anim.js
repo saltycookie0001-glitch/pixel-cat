@@ -1,6 +1,7 @@
 // Multi-frame animations: loads assets/sprites/anim/{idle,care,play}.json + <pose>_<i>.png (all optional).
 // Missing poses fall back to the static sprites. Meta: { pose: { frames, fps, loop, eyeRect, headMoves, events: {name: frameIndex} } }
-const BASE = 'assets/sprites/anim/';
+import { PET } from './pets.js';
+const BASE = PET.base + 'anim/';
 const FRAGMENTS = ['idle', 'care', 'play', 'views', 'climb', 'eat']; // views: backwalk frontwalk backsit turn; climb: climb climbreach climbledge jumpdown land
 const loadImg = (src) => new Promise((done) => {
   const img = new Image();

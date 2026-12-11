@@ -11,6 +11,7 @@ import { iconBox, hits, findSpot, spotKey } from './houseplace.js';
 import { houseGeo } from './housegeo.js';
 import { drawLife } from './home.js';
 import { alphaOf } from './cat.js';
+import { PET } from './pets.js';
 
 // Where the walls really are: the typical outermost opaque column per row between the eave overhang and the base slab (median, so the scratch post
 // that sticks out low down does not push the climb away from the wall higher up), sprite px.
@@ -25,7 +26,7 @@ function wallSpan(im, G) {
   return L.length ? [med(L), med(R)] : G.wall;
 }
 const MARGIN = 6; // screen margin (world units)
-const ART = 'assets/sprites/';
+const ART = PET.base;
 
 // The back layer is required; house_front.png + house.json (door and window boxes) are optional (without them: old fade-in-the-door, no front layer).
 export function loadHouse(g) {

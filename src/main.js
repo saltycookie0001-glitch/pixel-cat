@@ -25,10 +25,12 @@ import { loadRig } from './rig.js';
 import { clamp, rand } from './util.js';
 import { newTraits } from './brain.js';
 import { catchUp, tickAppetite } from './rhythm.js';
+import { PET, labelPet } from './pets.js';
 import { rideStep, goRide, rideOk } from './ride.js';
 
 const STEP = 1 / 60;
 const canvas = document.getElementById('stage');
+labelPet(document);
 const desktop = !!window.desktopPet; // Electron preload flag: taskbar pet mode
 document.documentElement.classList.toggle('desktop', desktop);
 const ctx = canvas.getContext('2d', { alpha: desktop });
@@ -70,7 +72,7 @@ function toast(m, important) { ui.toast(m); if (desktop && important) window.des
 function feed() {
   const c = g.cat;
   if (g.bowl) return toast('Bowl is already out', true);
-  if (stats.hunger >= 95) return toast('The cat is full', true);
+  if (stats.hunger >= 95) return toast(`The ${PET.name} is full`, true);
   let x = rand(30, g.W - 30);
   for (let i = 0; i < 8 && Math.abs(x - c.x) < 50; i++) x = rand(30, g.W - 30);
   g.bowl = { x, food: 1 };
@@ -80,7 +82,7 @@ function feed() {
 function fill() {
   const c = g.cat;
   if (!g.house || g.bowl) return feed();
-  if (stats.hunger >= 95 && stats.appetite < 20) return toast('The cat is full', true);
+  if (stats.hunger >= 95 && stats.appetite < 20) return toast(`The ${PET.name} is full`, true);
   toast('Dinner time'); fillBowl(g, c);
 }
 function toggleLaser() {

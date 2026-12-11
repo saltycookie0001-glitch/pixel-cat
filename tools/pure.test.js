@@ -143,3 +143,15 @@ test('rig art: rig.json describes every part with joints inside the part', async
     expect(await Bun.file(new URL(n + '.png', dir)).exists()).toBe(true);
   }
 });
+
+import { PETS, pickPet, meowPool, clipUrl } from '../src/pets.js';
+test('pets: unknown or disabled choices give the cat; panda has its own folders', () => {
+  expect(pickPet('panda').id).toBe('panda'); expect(pickPet('dragon').id).toBe('cat'); expect(pickPet('x').id).toBe('cat'); expect(pickPet(null).id).toBe('cat');
+  expect(PETS.cat.base).toBe('assets/sprites/'); expect(PETS.panda.base).toBe('assets/sprites/panda/');
+});
+test('pets: clip urls and meow pools use the same kinds for every pet', () => {
+  expect(clipUrl(PETS.cat, 'a')).toBe('assets/sounds/meow_a.wav'); expect(clipUrl(PETS.cat, 'hungry')).toBe('assets/sounds/hungry.wav');
+  expect(clipUrl(PETS.panda, 'g')).toBe('assets/sounds/panda/panda_g.wav'); expect(clipUrl(PETS.panda, 'hungry')).toBe('assets/sounds/panda/panda_hungry.wav'); expect(clipUrl(PETS.dragon, 'a')).toBeNull();
+  const have = ['a', 'c', 'f', 'hungry'];
+  expect(meowPool('click', have)).toEqual(['a', 'c', 'f']); expect(meowPool('soft', have)).toEqual(['f', 'c']); expect(meowPool('hungry', have)).toEqual(['hungry']); expect(meowPool('short', [])).toEqual([]);
+});

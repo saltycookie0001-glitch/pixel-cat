@@ -1,6 +1,7 @@
 // Loads sprite PNGs + manifest.json. Missing sprites stay as placeholders (img: null).
 export const NAMES = ['sit', 'walk', 'sleep', 'stretch', 'groom', 'pounce', 'scared', 'play'];
-const BASE = 'assets/sprites/';
+import { PET } from './pets.js';
+const BASE = PET.base;
 
 export function makeSprites() {
   const s = {};

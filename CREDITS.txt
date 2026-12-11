@@ -31,3 +31,22 @@ The purr, munch, hiss and other small sounds are synthesized in code.
    Used as: meow_d (trimmed, faded, normalized)
 
 Thank you to these authors.
+
+
+PANDA (panda voice clips, assets/sounds/panda/panda_a.wav ... panda_g.wav, panda_hungry.wav)
+
+All panda clips are real giant panda calls. They were trimmed, pitch-shifted (+2 to +4 semitones) and level-matched.
+No synthesis is used.
+
+1. Charlton BD, Martin-Wintle MS, Owen MA, Zhang H, Swaisgood RR (2018).
+   "Vocal behaviour predicts mating success in giant pandas". Royal Society Open Science 5(10):181323.
+   doi:10.1098/rsos.181323 (audio: figshare collection doi:10.6084/m9.figshare.c.4265768, Electronic Supplementary Material)
+   Licence: CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+   Used as: panda_a (Audio S3, female chirp), panda_b (Audio S5, male bleat), panda_c (Audio S6, tonal female moan),
+   panda_f (Audio S4, female chirp)
+
+2. Charlton BD, Owen MA, Zhou X, Zhang H, Swaisgood RR (2019).
+   "Influence of season and social context on male giant panda (Ailuropoda melanoleuca) vocal behaviour".
+   PLOS ONE 14(11):e0225772. doi:10.1371/journal.pone.0225772
+   Licence: CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+   Used as: panda_d (male bleat), panda_e (male chirp), panda_g (male honk), panda_hungry (male moan)

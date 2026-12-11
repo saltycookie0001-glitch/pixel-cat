@@ -11,7 +11,7 @@ const MAC = process.platform === 'darwin';
 const DEBUG = process.env.PIXELCAT_DEBUG === '1';
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png' };
 let win = null, tray = null, timers = [], lastTip = '', helperFailed = false;
-let state = { mood: 0, energy: 0, hunger: 0, sound: false, quiet: true, laser: false };
+let state = { pet: 'cat', mood: 0, energy: 0, hunger: 0, sound: false, quiet: true, laser: false };
 
 // Custom scheme gives a stable origin (pixelcat://app) so localStorage survives restarts (an http port would change).
 protocol.registerSchemesAsPrivileged([{ scheme: 'pixelcat', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
@@ -54,6 +54,10 @@ function reposition() { if (win && !win.isDestroyed()) { win.setBounds(petBounds
 
 function send(name) { if (win && !win.isDestroyed()) win.webContents.send('command', name); }
 
+// Pet choices: [id, label, enabled, label when disabled]. ponytail: Panda needs its art folder; Dragon is not made yet.
+const hasArt = (pet) => fs.existsSync(path.join(ROOT, 'assets', 'sprites', pet, 'sit.png'));
+const PETS = [['cat', 'Cat', true], ['panda', 'Panda', hasArt('panda'), 'Panda (art coming soon)'], ['dragon', 'Dragon', false, 'Dragon (coming soon)']];
+
 function buildMenu() {
   if (!tray || tray.isDestroyed()) return;
   const login = app.getLoginItemSettings(LOGIN).openAtLogin;
@@ -65,6 +69,7 @@ function buildMenu() {
     { label: 'Reset yarn', click: () => send('yarn') },
     { label: 'Sound', type: 'checkbox', checked: state.sound, click: () => send('sound') },
     ...(MAC ? [] : [{ label: 'Quieter during calls', type: 'checkbox', checked: state.quiet, click: () => send('quiet') }]), // ponytail: mac v1 has no mic probe; upgrade: CoreAudio helper
+    { label: 'Pet', submenu: PETS.map(([id, label, ok, dis]) => ({ label: ok ? label : dis, type: 'radio', checked: state.pet === id, enabled: ok, click: () => { send('pet:' + id); setTimeout(buildMenu, 2000); } })) },
     { label: 'Show stats', click: showStats },
     { label: MAC ? 'Start at login' : 'Start with Windows', type: 'checkbox', checked: login, click: (i) => {
       app.setLoginItemSettings({ openAtLogin: i.checked, ...LOGIN });
@@ -107,7 +112,10 @@ async function start() {
   const wc = win.webContents;
   const clickThrough = () => { if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(true, { forward: true }); };
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));
-  wc.on('will-navigate', (e) => e.preventDefault());
+  const same = (e, url) => { if (url !== wc.getURL()) e.preventDefault(); }; // only a reload of this page (the pet switch) may navigate
+  wc.on('will-navigate', same);
+  wc.on('will-frame-navigate', (e) => same(e, e.url));
+  wc.on('will-redirect', (e) => e.preventDefault());
   wc.on('did-start-loading', clickThrough);
   wc.on('render-process-gone', () => { clickThrough(); setTimeout(() => { if (!win.isDestroyed()) wc.reload(); }, 1000); });
   win.on('unresponsive', clickThrough);
@@ -137,9 +145,10 @@ async function start() {
   });
   ipcMain.on('state', (_e, s) => {
     if (!s || ![s.mood, s.energy, s.hunger].every(Number.isFinite)) return;
-    const changed = state.sound !== !!s.sound || state.quiet !== (s.quiet !== false) || state.laser !== !!s.laser;
-    state = { mood: s.mood, energy: s.energy, hunger: s.hunger, sound: !!s.sound, quiet: s.quiet !== false, laser: !!s.laser };
-    const tip = 'Pixel Cat: ' + statsText();
+    const pet = PETS.some(([id]) => id === s.pet) ? s.pet : 'cat';
+    const changed = state.pet !== pet || state.sound !== !!s.sound || state.quiet !== (s.quiet !== false) || state.laser !== !!s.laser;
+    state = { pet, mood: s.mood, energy: s.energy, hunger: s.hunger, sound: !!s.sound, quiet: s.quiet !== false, laser: !!s.laser };
+    const tip = 'Pixel Cat' + (pet === 'cat' ? '' : ' (' + PETS.find(([id]) => id === pet)[1] + ')') + ': ' + statsText();
     if (tip !== lastTip) { lastTip = tip; tray.setToolTip(tip); }
     if (changed) buildMenu();
   });

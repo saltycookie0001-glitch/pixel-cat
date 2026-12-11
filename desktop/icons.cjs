@@ -19,6 +19,8 @@ const GLYPH_GAP = 28;
 // asar cannot be executed by PowerShell: package.json build.asarUnpack unpacks the script next to app.asar.
 const SCRIPT = path.join(__dirname, 'icons.ps1').replace('app.asar' + path.sep, 'app.asar.unpacked' + path.sep);
 
+// The display the pet window sits on (set by main.cjs); icons and windows are converted to it. null: nothing is converted.
+let getDisplay = () => null;
 let mic = false, onMicCb = () => {}, winCb = () => {}, lostCb = () => {}, win = null, seenIds = new Set(), rideId = null, lastLine = 0, watch = null, raised = false, lowerAt = 0; // raised: the pet window may sit above an app window (set with a ride id, cleared once the helper has had time to lower it)
 let child = null, raw = null, emit = () => {}, onZ = () => {}, onFail = () => {}, hwnd = 0n, stopped = false, fails = 0, zSeen = false, zTimer = null;
 
@@ -32,10 +34,11 @@ function log(text) {
 }
 const fail = () => { if (!zSeen) onFail(true); };
 
-// Physical px (primary monitor) -> DIP rects relative to the work area, i.e. to the pet window.
+// Physical px (virtual desktop, from icons.ps1) -> DIP rects relative to the work area of the pet's display, i.e. to the pet window.
 function convert(r) {
-  if (!r || r.error || r.visible === false || !Array.isArray(r.icons) || !Array.isArray(r.cell)) return [];
-  const d = screen.getPrimaryDisplay(), wa = d.workArea, sf = d.scaleFactor || 1, pad = GLYPH_PAD * sf, gl = Math.max(24, r.cell[0] - GLYPH_GAP * sf), out = [];
+  const d = getDisplay();
+  if (!d || !r || r.error || r.visible === false || !Array.isArray(r.icons) || !Array.isArray(r.cell)) return [];
+  const wa = d.workArea, sf = d.scaleFactor || 1, pad = GLYPH_PAD * sf, gl = Math.max(24, r.cell[0] - GLYPH_GAP * sf), out = [];
   for (const i of r.icons.slice(0, 300)) {
     if (!Number.isFinite(i.x) || !Number.isFinite(i.y)) continue;
     const a = screen.screenToDipPoint({ x: i.x, y: i.y + pad }), b = screen.screenToDipPoint({ x: i.x + gl, y: i.y + pad + gl });
@@ -46,12 +49,14 @@ function convert(r) {
   return out;
 }
 
-// The foreground (or ridden) window: physical px -> DIP rect relative to the work area, i.e. to the pet window. null when invalid, off the work area or tiny.
+// The foreground (or ridden) window: physical px -> DIP rect relative to the pet display's work area, i.e. to the pet window. null when invalid, off the work area or tiny.
 function convertWin(w) {
   if (!w || typeof w !== 'object' || typeof w.id !== 'string' || !/^\d{1,20}$/.test(w.id) || ![w.x, w.y, w.w, w.h].every(Number.isFinite) || w.w < 1 || w.h < 1) return null;
-  const wa = screen.getPrimaryDisplay().workArea, a = screen.screenToDipPoint({ x: w.x, y: w.y }), b = screen.screenToDipPoint({ x: w.x + w.w, y: w.y + w.h });
+  const d = getDisplay();
+  if (!d) return null;
+  const wa = d.workArea, a = screen.screenToDipPoint({ x: w.x, y: w.y }), b = screen.screenToDipPoint({ x: w.x + w.w, y: w.y + w.h });
   const x = a.x - wa.x, y = a.y - wa.y, bw = b.x - a.x, bh = b.y - a.y;
-  if (bw < 1 || bh < 1 || x + bw <= 0 || y + bh <= 0 || x >= wa.width || y >= wa.height) return null; // not on the primary work area
+  if (bw < 1 || bh < 1 || x + bw <= 0 || y + bh <= 0 || x >= wa.width || y >= wa.height) return null; // not on the pet's work area
   return { id: w.id, x, y, w: bw, h: bh };
 }
 function setWin(w) {
@@ -114,6 +119,7 @@ module.exports = process.platform === 'darwin' ? require('./icons-mac.cjs') : {
   start(cb, handle, zReady, failed) { emit = cb; onZ = zReady; onFail = failed; zTimer = setTimeout(fail, Z_WAIT_MS);
     watch = setInterval(() => { if (child && raised && Date.now() - lastLine > STALE_MS) { log('helper silent while riding: killed'); child.kill(); } }, 1000);
     hwnd = handle.length >= 8 ? handle.readBigUInt64LE(0) : BigInt(handle.readUInt32LE(0)); spawnProbe(); },
+  setDisplay(fn) { getDisplay = fn; }, // fn() -> the Electron display the pet window is on
   onMic(cb) { onMicCb = cb; },
   sendMic() { onMicCb(mic); },
   onWin(cb) { winCb = cb; },

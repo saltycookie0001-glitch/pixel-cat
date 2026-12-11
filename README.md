@@ -1,15 +1,15 @@
-# Pixel Cat
+# Pixel Pet
 
-A pixel-art cat that lives on your Windows desktop. It roams the whole desktop, hops onto your desktop icons to sit or nap, rummages through the Recycle Bin, naps, grooms, chases yarn and your cursor, and meows. It stays on the desktop layer: app windows always cover it. It also runs as a web page.
+Pixel Pet (formerly Pixel Cat) is a pixel-art pet that lives on your Windows desktop. Choose a cat or a panda in the tray menu; each pet keeps its own stats. The cat roams the whole desktop, hops onto your desktop icons to sit or nap, rummages through the Recycle Bin, naps, grooms, chases yarn and your cursor, and meows. It stays on the desktop layer: app windows always cover it. It also runs as a web page.
 
-![Pixel Cat walking and sitting](docs/preview.gif)
+![Pixel Pet walking and sitting](docs/preview.gif)
 
 ## Download
 
 Get the latest build from the [Releases page](https://github.com/saltycookie0001-glitch/pixel-cat/releases/latest):
 
-- **Portable exe** (`Pixel-Cat-<version>-portable.exe`): one file, no install. Double-click to run.
-- **Installer** (`Pixel-Cat-Setup-<version>.exe`): one-click, per-user install with desktop and Start menu shortcuts.
+- **Portable exe** (`Pixel-Pet-<version>-portable.exe`): one file, no install. Double-click to run.
+- **Installer** (`Pixel-Pet-Setup-<version>.exe`): one-click, per-user install with desktop and Start menu shortcuts.
 
 Requires Windows 10 or 11, 64-bit.
 
@@ -17,13 +17,13 @@ The app is not code-signed. Windows SmartScreen may show "Windows protected your
 
 ## macOS
 
-Version 1 for macOS is free and unsigned. Download `Pixel-Cat-<version>-mac.dmg` from the Releases page, open it and drag Pixel Cat to Applications. Intel and Apple Silicon both work.
+Version 1 for macOS is free and unsigned. Download `Pixel-Pet-<version>-mac.dmg` from the Releases page, open it and drag Pixel Pet to Applications. Intel and Apple Silicon both work. If you used Pixel Cat before, delete the old Pixel Cat.app first: the app was renamed, so the new one does not replace it. Your saved pet stats carry over.
 
 First launch of an unsigned app:
 
-1. Open Pixel Cat once. macOS blocks it. Open **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. (On macOS 14 and older, you can also right-click the app, choose **Open**, then **Open** again. macOS 15 and newer removed that shortcut.)
-2. If macOS says the app is "damaged", run `xattr -cr "/Applications/Pixel Cat.app"` in Terminal, then open it again.
-3. Allow the **Automation** prompt (Pixel Cat controls Finder). The cat uses it to read desktop icon positions so it can climb on them. If you refuse, the cat still roams but ignores icons. You can change this later in System Settings > Privacy & Security > Automation.
+1. Open Pixel Pet once. macOS blocks it. Open **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. (On macOS 14 and older, you can also right-click the app, choose **Open**, then **Open** again. macOS 15 and newer removed that shortcut.)
+2. If macOS says the app is "damaged", run `xattr -cr "/Applications/Pixel Pet.app"` in Terminal, then open it again.
+3. Allow the **Automation** prompt (Pixel Pet controls Finder). The cat uses it to read desktop icon positions so it can climb on them. If you refuse, the cat still roams but ignores icons. You can change this later in System Settings > Privacy & Security > Automation.
 
 The cat lives in the menu bar (no Dock icon). Missing in v1: Trash rummage, "Quieter during calls" (no microphone probe), and one-click updates: the menu shows "Download", which opens the release page. The cat sits above the icons but is only covered by app windows after you click them.
 

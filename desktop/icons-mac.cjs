@@ -1,7 +1,7 @@
 // macOS desktop helper: same API as icons.cjs. Reads Finder desktop item positions with osascript (JXA, read-only).
 // Fails soft: no Automation permission, Finder error or bad output gives an empty list (logged once) and the cat still roams.
 // ponytail: no Recycle Bin (Trash) rummage and no mic probe on mac v1. Upgrade: Dock Trash position via System Events; CoreAudio helper for the mic.
-const { app, screen } = require('electron');
+const { app } = require('electron');
 const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -16,6 +16,7 @@ const JXA = 'var f=Application("Finder"),it=f.desktop.items,p=it.position(),n=it
   'try{s=f.desktop.window.iconViewOptions.iconSize()}catch(e){}' +
   'JSON.stringify({size:s,items:p.map(function(q,i){return{n:n[i],x:q[0],y:q[1]}})})';
 
+let getDisplay = () => null; // the display the pet window sits on (set by main.cjs)
 let raw = null, emit = () => {}, timer = null, child = null, busy = false, stopped = false, logged = false, first = true, skip = 0;
 
 function log(text) {
@@ -23,10 +24,11 @@ function log(text) {
   try { fs.appendFileSync(path.join(app.getPath('userData'), 'icons-helper.log'), new Date().toISOString() + ' ' + String(text).slice(0, 2000) + '\n'); } catch { /* logging must never break the pet */ }
 }
 
-// Finder points -> DIP rects relative to the work area (menu bar and Dock are outside it), i.e. to the pet window.
+// Finder points (global, same space as Electron DIPs; no scale factor needed) -> DIP rects relative to the pet display's work area (menu bar and Dock are outside it), i.e. to the pet window.
 function convert(r) {
-  if (!r || !Array.isArray(r.items)) return [];
-  const wa = screen.getPrimaryDisplay().workArea, size = Number.isFinite(r.size) ? Math.min(256, Math.max(16, r.size)) : DEFAULT_SIZE, out = [];
+  const d = getDisplay();
+  if (!d || !r || !Array.isArray(r.items)) return [];
+  const wa = d.workArea, size = Number.isFinite(r.size) ? Math.min(256, Math.max(16, r.size)) : DEFAULT_SIZE, out = [];
   for (const i of r.items.slice(0, 300)) {
     if (!i || typeof i.n !== 'string' || !Number.isFinite(i.x) || !Number.isFinite(i.y)) continue;
     const x = i.x - size / 2 - wa.x, y = i.y - size / 2 - wa.y;
@@ -43,7 +45,7 @@ function probe() {
   child = execFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', JXA], { timeout: first ? FIRST_RUN_MS : RUN_MS, maxBuffer: 1 << 20 }, (err, out, errOut) => {
     busy = false; child = null; first = false;
     try {
-      if (err) throw new Error((errOut || err.message) + (/-1743|not allowed/i.test(errOut || '') ? ' (allow Pixel Cat to control Finder in System Settings > Privacy & Security > Automation)' : ''));
+      if (err) throw new Error((errOut || err.message) + (/-1743|not allowed/i.test(errOut || '') ? ' (allow Pixel Pet to control Finder in System Settings > Privacy & Security > Automation)' : ''));
       const j = JSON.parse(out);
       if (!j || !Array.isArray(j.items)) throw new Error('bad output');
       raw = j;
@@ -54,6 +56,7 @@ function probe() {
 
 module.exports = {
   start(cb, _handle, zReady) { emit = cb; zReady(); probe(); timer = setInterval(probe, LOOP_MS); },
+  setDisplay(fn) { getDisplay = fn; },
   onMic() {},
   // ponytail: no window riding on mac v1 (no window list without extra permissions): the renderer never gets a window, so the feature stays off. Upgrade: CGWindowListCopyWindowInfo helper.
   onWin() {}, onLost() {}, lastWin() { return null; }, ride() {},

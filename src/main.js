@@ -25,7 +25,7 @@ import { loadRig } from './rig.js';
 import { clamp, rand } from './util.js';
 import { newTraits } from './brain.js';
 import { catchUp, tickAppetite } from './rhythm.js';
-import { PET, labelPet } from './pets.js';
+import { PET, labelPet, setBeforeReload } from './pets.js';
 import { rideStep, goRide, rideOk } from './ride.js';
 import { loadStalk, layoutStalk, drawStalk } from './stalk.js';
 import { STALKCLIMB, goStalk } from './stalkclimb.js';
@@ -37,7 +37,7 @@ labelPet(document);
 const desktop = !!window.desktopPet; // Electron preload flag: taskbar pet mode
 document.documentElement.classList.toggle('desktop', desktop);
 const ctx = canvas.getContext('2d', { alpha: desktop });
-const saved = load();
+const saved = load(PET.id);
 const stats = { mood: saved.mood, energy: saved.energy, hunger: saved.hunger, appetite: saved.appetite };
 let soundPref = saved.sound;
 const traits = saved.traits || newTraits(); // personality is rolled once and persisted
@@ -69,7 +69,8 @@ const ui = createUI({
 function setSound(on) { soundPref = on; sound.setEnabled(on); ui.setSound(on); persist(); }
 function gesture() { g.lastTouch = g.time; sound.unlock(); if (soundPref === null) setSound(true); } // first gesture enables sound unless user chose
 let dismissed = saved.dismissed;
-function persist() { save(stats, soundPref, traits, sound.quiet, dismissed); }
+function persist() { save(PET.id, stats, soundPref, traits, sound.quiet, dismissed); }
+setBeforeReload(persist); // a pet switch reloads the page: save first (the 4 s timer may be far from due)
 
 function toast(m, important) { ui.toast(m); if (desktop && important) window.desktopPet.notify(m); }
 function feed() {

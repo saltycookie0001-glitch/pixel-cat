@@ -1,6 +1,6 @@
 // Run: bun test tools/pure.test.js  (pure helpers: daily rhythm and real-time appetite; time is injected)
 import { test, expect } from 'bun:test';
-import { load } from '../src/storage.js';
+import { load, save, migrate, parseV2, isFuture, KEY, LEGACY } from '../src/storage.js';
 import { hourNow, sleepNudge, zoomNudge, catchUp, tickAppetite, windowGlow, MAX_AWAY_S, RISE_PER_S } from '../src/rhythm.js';
 import { isStill, DRAW_MS } from '../src/framerate.js';
 import { BASE, scaleGeo, houseGeo } from '../src/housegeo.js';
@@ -22,13 +22,88 @@ test('appetite: rises over time and is capped', () => {
   const t = { appetite: 0 }; tickAppetite(t, 3600); expect(t.appetite).toBeCloseTo(RISE_PER_S * 3600, 5);
 });
 test('storage: a corrupt or missing appetite falls back to a safe value', () => {
-  const put = (v) => { globalThis.localStorage = { getItem: () => v }; return load().appetite; };
+  const put = (v) => { globalThis.localStorage = { getItem: () => v }; return load('cat').appetite; };
   expect(put(null)).toBe(20);
   expect(put('{not json')).toBe(20);
   expect(put(JSON.stringify({ appetite: 'x' }))).toBe(20);
   expect(put(JSON.stringify({ appetite: -5 }))).toBe(0);
   expect(put(JSON.stringify({ appetite: 1e9 }))).toBe(100);
   expect(put(JSON.stringify({ appetite: 42.5 }))).toBe(42.5);
+});
+// Per-pet storage (v2) and migration from 'pixel-cat-v1'. A fake localStorage records every setItem.
+const fakeLS = (init = {}) => { const d = { ...init }, sets = []; globalThis.localStorage = { getItem: (k) => (k in d ? d[k] : null), setItem: (k, v) => { d[k] = v; sets.push(k); } }; return { d, sets }; };
+const OLD = { mood: 11, energy: 22, hunger: 33, appetite: 44, sound: true, t: 123, traits: { playful: 0.1, lazy: 0.2, cuddly: 0.3, curious: 0.4 }, quiet: false, dismissed: '1.9.0' };
+test('migrate: no data gives defaults and no pet records', () => {
+  const m = migrate(null, null, 'cat');
+  expect(m).toEqual({ v: 2, prefs: { sound: null, quiet: true, dismissed: '' }, pets: {} });
+  const { d, sets } = fakeLS(); const s = load('cat');
+  expect(s.mood).toBe(70); expect(s.traits).toBeNull(); expect(s.sound).toBeNull(); expect(sets).toEqual([]); expect(d[KEY]).toBeUndefined();
+});
+test('migrate: legacy only gives the cat its stats and traits, the panda starts fresh, and v2 is written once', () => {
+  const { d, sets } = fakeLS({ [LEGACY]: JSON.stringify(OLD) });
+  const cat = load('cat');
+  expect(cat).toMatchObject({ mood: 11, energy: 22, hunger: 33, appetite: 44, sound: true, quiet: false, dismissed: '1.9.0', t: 123, traits: OLD.traits });
+  expect(sets).toEqual([KEY]); expect(JSON.parse(d[KEY]).pets.panda).toBeUndefined(); expect(d[LEGACY]).toBe(JSON.stringify(OLD)); // legacy key untouched
+  const panda = load('panda');
+  expect(panda).toMatchObject({ mood: 70, energy: 80, hunger: 70, t: 0, traits: null, sound: true, quiet: false }); // fresh stats, shared prefs
+  expect(sets).toEqual([KEY]); // already v2: no second migration write
+});
+test('migrate: v2 only is used as is, a missing pet is fresh', () => {
+  const v2 = { v: 2, prefs: { sound: false, quiet: true, dismissed: '' }, pets: { cat: { mood: 5, energy: 6, hunger: 7, appetite: 8, t: 9, traits: null }, panda: { mood: 90, energy: 91, hunger: 92, appetite: 93, t: 94, traits: OLD.traits } } };
+  fakeLS({ [KEY]: JSON.stringify(v2), [LEGACY]: JSON.stringify(OLD) });
+  expect(load('cat')).toMatchObject({ mood: 5, sound: false, t: 9 }); expect(load('panda')).toMatchObject({ mood: 90, traits: OLD.traits });
+  expect(load('dragon')).toMatchObject({ mood: 70, t: 0 });
+  expect(migrate(JSON.stringify(OLD), JSON.stringify(v2), 'panda').pets.cat.mood).toBe(5); // v2 wins over legacy, whatever the choice
+});
+test('migrate: corrupt legacy gives defaults; corrupt v2 falls back to legacy; non-v2 json is ignored', () => {
+  for (const bad of ['{not json', '[]', '"x"', '123', '']) {
+    expect(migrate(bad, null, 'cat')).toEqual({ v: 2, prefs: { sound: null, quiet: true, dismissed: '' }, pets: {} });
+    expect(migrate(JSON.stringify(OLD), bad, 'cat').pets.cat.mood).toBe(11);
+  }
+  expect(parseV2(JSON.stringify({ v: 1, pets: {} }))).toBeNull(); expect(parseV2(JSON.stringify({ v: 2 }))).toBeNull(); expect(parseV2(JSON.stringify({ v: 2, pets: [] }))).toBeNull();
+  const junk = migrate(JSON.stringify({ mood: 'x', energy: 1e9, hunger: -4, sound: 'yes', traits: { playful: 1 }, dismissed: 'abc' }), null, 'cat');
+  expect(junk.pets.cat).toMatchObject({ mood: 70, energy: 100, hunger: 0, traits: null }); expect(junk.prefs).toEqual({ sound: null, quiet: true, dismissed: '' });
+  const v2junk = parseV2(JSON.stringify({ v: 2, prefs: 5, pets: { cat: 'x', panda: { mood: 'q' }, evil: { mood: 1 } } }));
+  expect(Object.keys(v2junk.pets)).toEqual(['panda', 'evil']); expect(v2junk.pets.evil).toEqual({ mood: 1 }); expect(v2junk.pets.panda.mood).toBe(70); expect(v2junk.prefs.quiet).toBe(true);
+});
+test('migrate: the panda active at migration time is seeded with the legacy stats but not the traits', () => {
+  const m = migrate(JSON.stringify(OLD), null, 'panda');
+  expect(m.pets.panda).toMatchObject({ mood: 11, energy: 22, hunger: 33, appetite: 44, t: 123, traits: null }); expect(m.pets.cat.traits).toEqual(OLD.traits);
+  expect(migrate(JSON.stringify(OLD), null, 'cat').pets.panda).toBeUndefined();
+});
+test('save: one v2 setItem keeps the other pet; the cat record and prefs are mirrored to pixel-cat-v1 in its old shape', () => {
+  const { d, sets } = fakeLS({ [LEGACY]: JSON.stringify(OLD) });
+  const traits = { playful: 0.5, lazy: 0.5, cuddly: 0.5, curious: 0.5 };
+  save('panda', { mood: 1.26, energy: 2, hunger: 3, appetite: 4 }, false, traits, true, '2.0.0');
+  expect(sets.filter((k) => k === KEY).length).toBe(1);
+  const v2 = JSON.parse(d[KEY]);
+  expect(v2.pets.panda).toMatchObject({ mood: 1.3, energy: 2, traits }); expect(v2.pets.cat).toMatchObject({ mood: 11, t: 123 }); expect(v2.prefs).toEqual({ sound: false, quiet: true, dismissed: '2.0.0' });
+  expect(JSON.parse(d[LEGACY])).toEqual({ ...v2.pets.cat, sound: false, quiet: true, dismissed: '2.0.0' }); // cat record unchanged, prefs shared
+  save('cat', { mood: 50, energy: 51, hunger: 52, appetite: 53 }, true, null, false, '');
+  const legacy = JSON.parse(d[LEGACY]);
+  expect(legacy).toMatchObject({ mood: 50, energy: 51, hunger: 52, appetite: 53, sound: true, quiet: false, dismissed: '' }); expect(Object.keys(legacy).sort()).toEqual(Object.keys(OLD).sort());
+  expect(JSON.parse(d[KEY]).pets.panda.mood).toBe(1.3); // switching saves never mix the pets
+  expect(load('cat').mood).toBe(50); expect(load('panda').mood).toBe(1.3);
+  save('dragon-x', { mood: 1, energy: 1, hunger: 1, appetite: 1 }, true, null); expect(JSON.parse(d[KEY]).pets['dragon-x']).toBeUndefined();
+});
+test('save: with no cat record and no legacy key, the legacy key is not created', () => {
+  const { d } = fakeLS(); save('panda', { mood: 1, energy: 2, hunger: 3, appetite: 4 }, true, null);
+  expect(d[KEY]).toBeDefined(); expect(d[LEGACY]).toBeUndefined();
+});
+test('save: an unknown pet record is kept; a v3 file is never overwritten; a corrupt v2 is replaced', () => {
+  const v2 = { v: 2, prefs: { sound: true, quiet: true, dismissed: '' }, pets: { unicorn: { mood: 1, secret: 'x' }, cat: { mood: 5, energy: 6, hunger: 7, appetite: 8, t: 9, traits: null } } };
+  let { d } = fakeLS({ [KEY]: JSON.stringify(v2) });
+  save('panda', { mood: 1, energy: 2, hunger: 3, appetite: 4 }, true, null);
+  expect(JSON.parse(d[KEY]).pets.unicorn).toEqual({ mood: 1, secret: 'x' }); expect(JSON.parse(d[KEY]).pets.cat.mood).toBe(5);
+  const v3 = JSON.stringify({ v: 3, anything: [1, 2], pets: { cat: { mood: 9 } } });
+  const f = fakeLS({ [KEY]: v3, [LEGACY]: JSON.stringify(OLD) });
+  expect(isFuture(v3)).toBe(true); expect(isFuture(JSON.stringify(v2))).toBe(false); expect(isFuture('{bad')).toBe(false);
+  expect(load('cat').mood).toBe(11); // read-only: falls back to the legacy cat in memory
+  save('cat', { mood: 50, energy: 51, hunger: 52, appetite: 53 }, true, null); save('panda', { mood: 1, energy: 2, hunger: 3, appetite: 4 }, true, null);
+  expect(f.sets).toEqual([]); expect(f.d[KEY]).toBe(v3); expect(f.d[LEGACY]).toBe(JSON.stringify(OLD)); // nothing written at all
+  const c = fakeLS({ [KEY]: '{corrupt', [LEGACY]: JSON.stringify(OLD) });
+  save('panda', { mood: 1, energy: 2, hunger: 3, appetite: 4 }, true, null);
+  expect(JSON.parse(c.d[KEY])).toMatchObject({ v: 2, pets: { cat: { mood: 11 }, panda: { mood: 1 } } });
 });
 test('appetite catch-up: normal, long absence, clock jumps', () => {
   const now = 1e12;

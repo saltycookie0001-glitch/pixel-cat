@@ -1,4 +1,4 @@
-PIXEL CAT - SOUND CREDITS
+PIXEL PET - SOUND CREDITS
 
 The cat meows in this app are real recordings from freesound.org.
 The purr, munch, hiss and other small sounds are synthesized in code.

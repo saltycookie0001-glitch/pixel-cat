@@ -1,27 +1,35 @@
-// Pixel Cat desktop pet: one transparent, click-through window covering the primary work area (the cat roams it).
+// Pixel Pet desktop pet (formerly Pixel Cat): one transparent, click-through window covering the primary work area (the cat roams it).
 const { app, BrowserWindow, Tray, Menu, screen, ipcMain, nativeImage, Notification, protocol, session, dialog } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const updater = require('./updater.cjs');
 const icons = require('./icons.cjs');
+const migrate = require('./migrate.cjs');
+const displays = require('./displays.cjs');
+const AUMID = 'com.pixelcat.desktop'; // kept across the rename: it is also the name of the Windows login-item (Run) value
 
 // Packaged: the asar root. Dev (electron desktop/main.cjs): the project folder.
 const ROOT = app.isPackaged ? app.getAppPath() : path.resolve(__dirname, '..');
 const MAC = process.platform === 'darwin';
 const DEBUG = process.env.PIXELCAT_DEBUG === '1';
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png' };
+let chosenDisplay = null; // saved display id (userData/display.json); null or a missing display = the primary
 let win = null, tray = null, timers = [], lastTip = '', helperFailed = false;
 let state = { pet: 'cat', mood: 0, energy: 0, hunger: 0, sound: false, quiet: true, laser: false };
 
 // Custom scheme gives a stable origin (pixelcat://app) so localStorage survives restarts (an http port would change).
 protocol.registerSchemesAsPrivileged([{ scheme: 'pixelcat', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
-app.setName('Pixel Cat'); // own userData folder, set before the single-instance lock
+app.setName('Pixel Pet');
+// userData keeps the OLD folder name ('Pixel Cat'): localStorage (all saves) lives there. Set before the single-instance lock.
+app.setPath('userData', migrate.pinnedUserData(app.getPath('appData')));
 if (DEBUG) app.commandLine.appendSwitch('remote-debugging-port', '9444');
 if (process.env.PIXELCAT_USER_DATA) app.setPath('userData', process.env.PIXELCAT_USER_DATA); // test runs beside an installed copy (own instance lock)
+else if (!migrate.userDataOk(app.getPath('userData'))) console.error('[userData] expected a folder named', migrate.OLD_NAME, 'but got', app.getPath('userData'));
+console.log('[userData]', app.getPath('userData'));
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   if (MAC) app.dock?.hide(); // pet, not an app: no Dock icon (package.json also sets LSUIElement)
-  else app.setAppUserModelId('com.pixelcat.desktop');
+  else app.setAppUserModelId(AUMID);
   app.on('second-instance', () => {});
   app.whenReady().then(start);
   app.on('window-all-closed', () => app.quit());
@@ -46,11 +54,14 @@ function registerAppProtocol() {
   });
 }
 
-// ponytail: primary display only (the pet does not follow other monitors); upgrade: one window per display.
-// The window is the work area: the floor is the taskbar's top edge on any side; an auto-hidden taskbar leaves the full screen.
-function petBounds() { return screen.getPrimaryDisplay().workArea; }
+// ponytail: the pet lives on ONE display (tray > Screen, saved in display.json); upgrade: one window per display.
+// The window is that display's work area: the floor is the taskbar's top edge on any side; an auto-hidden taskbar leaves the full screen.
+const displayFile = () => path.join(app.getPath('userData'), 'display.json');
+const targetDisplay = () => displays.pickDisplay(screen.getAllDisplays(), chosenDisplay, screen.getPrimaryDisplay().id);
+function petBounds() { return targetDisplay().workArea; }
 
-function reposition() { if (win && !win.isDestroyed()) { win.setBounds(petBounds()); icons.refresh(); } }
+function reposition() { if (win && !win.isDestroyed()) { displays.applyBounds(win, petBounds()); icons.refresh(); } }
+function chooseDisplay(id) { chosenDisplay = id; displays.saveChoice(displayFile(), id); reposition(); buildMenu(); }
 
 function send(name) { if (win && !win.isDestroyed()) win.webContents.send('command', name); }
 
@@ -70,6 +81,7 @@ function buildMenu() {
     { label: 'Sound', type: 'checkbox', checked: state.sound, click: () => send('sound') },
     ...(MAC ? [] : [{ label: 'Quieter during calls', type: 'checkbox', checked: state.quiet, click: () => send('quiet') }]), // ponytail: mac v1 has no mic probe; upgrade: CoreAudio helper
     { label: 'Pet', submenu: PETS.map(([id, label, ok, dis]) => ({ label: ok ? label : dis, type: 'radio', checked: state.pet === id, enabled: ok, click: () => { send('pet:' + id); setTimeout(buildMenu, 2000); } })) },
+    ...[displays.screenMenu(screen.getAllDisplays(), targetDisplay().id, screen.getPrimaryDisplay().id, chooseDisplay)].filter(Boolean), // hidden with one display
     { label: 'Show stats', click: showStats },
     { label: MAC ? 'Start at login' : 'Start with Windows', type: 'checkbox', checked: login, click: (i) => {
       app.setLoginItemSettings({ openAtLogin: i.checked, ...LOGIN });
@@ -89,11 +101,13 @@ const statsText = () => 'Mood ' + Math.round(state.mood) + '  Energy ' + Math.ro
 function showCredits() {
   let text = 'Credits file not found.';
   try { text = fs.readFileSync(path.join(ROOT, 'CREDITS.txt'), 'utf8'); } catch { /* keep fallback */ }
-  dialog.showMessageBox({ type: 'info', title: 'Pixel Cat - Credits', message: 'Pixel Cat', detail: text, buttons: ['OK'] });
+  dialog.showMessageBox({ type: 'info', title: 'Pixel Pet - Credits', message: 'Pixel Pet', detail: text, buttons: ['OK'] });
 }
-function showStats() { new Notification({ title: 'Pixel Cat', body: statsText(), silent: true }).show(); }
+function showStats() { new Notification({ title: 'Pixel Pet', body: statsText(), silent: true }).show(); }
 
 async function start() {
+  chosenDisplay = displays.loadChoice(displayFile());
+  icons.setDisplay(targetDisplay);
   registerAppProtocol();
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
   session.defaultSession.setPermissionCheckHandler(() => false);
@@ -105,6 +119,7 @@ async function start() {
       backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required',
     },
   });
+  displays.applyBounds(win, petBounds()); // mixed scale factors: the constructor bounds can come out wrong
   // ponytail: macOS has no level between the desktop icons and normal windows (type 'desktop' sits BEHIND the icons). The window uses the normal level on
   // every Space: above the icons, below an app window once that app is clicked, but above windows that were open before the cat started. Upgrade: native level helper.
   if (MAC) { win.setVisibleOnAllWorkspaces(true); app.dock?.hide(); } // setVisibleOnAllWorkspaces can bring the Dock icon back
@@ -132,8 +147,9 @@ async function start() {
   let trayImg = fs.existsSync(iconPath) ? nativeImage.createFromPath(iconPath) : nativeImage.createFromPath(path.join(ROOT, 'assets', 'sprites', 'sit.png')).resize({ height: 32 }); // asar is read-only: never write here
   if (MAC) trayImg = nativeImage.createFromBuffer(trayImg.resize({ height: 32 }).toPNG(), { scaleFactor: 2 }); // 16 pt tall, sharp on Retina; not a template image (the cat is colour, a template would turn it into a black blob)
   tray = new Tray(trayImg);
-  tray.setToolTip('Pixel Cat');
+  tray.setToolTip('Pixel Pet');
   buildMenu();
+  migrate.loginItem(app, LOGIN, AUMID).then((moved) => { if (moved) buildMenu(); });
   const sendUpd = () => { try { if (win && !win.isDestroyed()) win.webContents.send('update', updater.state()); } catch { /* window closing */ } };
   updater.init(() => { buildMenu(); sendUpd(); });
   tray.on('click', showStats);
@@ -148,12 +164,12 @@ async function start() {
     const pet = PETS.some(([id]) => id === s.pet) ? s.pet : 'cat';
     const changed = state.pet !== pet || state.sound !== !!s.sound || state.quiet !== (s.quiet !== false) || state.laser !== !!s.laser;
     state = { pet, mood: s.mood, energy: s.energy, hunger: s.hunger, sound: !!s.sound, quiet: s.quiet !== false, laser: !!s.laser };
-    const tip = 'Pixel Cat' + (pet === 'cat' ? '' : ' (' + PETS.find(([id]) => id === pet)[1] + ')') + ': ' + statsText();
+    const tip = 'Pixel Pet' + (pet === 'cat' ? '' : ' (' + PETS.find(([id]) => id === pet)[1] + ')') + ': ' + statsText();
     if (tip !== lastTip) { lastTip = tip; tray.setToolTip(tip); }
     if (changed) buildMenu();
   });
   ipcMain.on('notify', (_e, m) => {
-    if (typeof m === 'string' && m) new Notification({ title: 'Pixel Cat', body: m.slice(0, 120), silent: true }).show();
+    if (typeof m === 'string' && m) new Notification({ title: 'Pixel Pet', body: m.slice(0, 120), silent: true }).show();
   });
 
   // The window is click-through, so poll the cursor here and forward it (laser + hit-testing).
@@ -181,8 +197,8 @@ async function start() {
   icons.start(sendIcons, win.getNativeWindowHandle(), () => { zReady = true; tryShow(); }, (failed) => {
     if (failed === helperFailed) return;
     helperFailed = failed; buildMenu();
-    if (failed) new Notification({ title: 'Pixel Cat', body: 'The desktop helper failed, so the cat stays hidden. See icons-helper.log in the app data folder.' }).show();
+    if (failed) new Notification({ title: 'Pixel Pet', body: 'The desktop helper failed, so the pet stays hidden. See icons-helper.log in the app data folder.' }).show();
   });
 
-  for (const ev of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on(ev, reposition);
+  for (const ev of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on(ev, () => { reposition(); buildMenu(); });
 }

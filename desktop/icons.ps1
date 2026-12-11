@@ -1,4 +1,4 @@
-# Pixel Cat desktop-icon probe. Reads icon cells of the desktop through the shell COM path
+# Pixel Pet desktop-icon probe. Reads icon cells of the desktop through the shell COM path
 # (IShellWindows -> IShellBrowser -> IShellView -> IFolderView). Prints one JSON line per pass. Read-only.
 # With -Hwnd it also keeps the pet window at the very bottom of the z-order, directly above the desktop window (icons), ten times a second
 # (while the cat rides a window - "ride <hwnd>" on stdin - directly above that window). Every pass also reports the foreground (or ridden) top-level window: "win".

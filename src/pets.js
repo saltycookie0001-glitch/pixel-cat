@@ -1,6 +1,5 @@
 // Pet registry: which art and sounds the app loads. The choice lives in localStorage ('pixel-pet-choice', default 'cat') and is read once at load;
-// changing it reloads the page. Stats stay shared (key 'pixel-cat-v1' in storage.js).
-// ponytail: stats are shared by all pets; upgrade: key the saved stats by pet id (keep 'pixel-cat-v1' as the cat's key so old saves load).
+// changing it reloads the page. Stats are saved per pet id in storage.js (key 'pixel-pet-v2').
 export const CHOICE_KEY = 'pixel-pet-choice';
 const KINDS = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
 const clips = (pre, hungry) => ({ ...Object.fromEntries(KINDS.map((k) => [k, pre + k])), hungry }); // clip key -> file name (.wav) in the sounds folder
@@ -30,9 +29,14 @@ export function meowPool(kind, have) {
 }
 export const clipUrl = (pet, key) => (pet.sounds.clips[key] ? pet.sounds.dir + pet.sounds.clips[key] + '.wav' : null);
 
+// main.js registers its save function here, so a pet switch saves the current pet before the page reloads.
+let beforeReload = null;
+export const setBeforeReload = (fn) => { beforeReload = fn; };
+
 // Save a new choice and reload to load its art (the page reads the choice once). Ignores unknown or disabled ids.
 export function setPet(id) {
   if (pickPet(id).id !== id || id === PET.id) return;
+  try { beforeReload?.(); } catch { /* a failed save must not block the switch */ }
   try { localStorage.setItem(CHOICE_KEY, id); } catch { return; }
   location.reload();
 }

@@ -16,14 +16,13 @@ let s = { phase: 'idle', version: '', pct: 0 }, onChange = () => {}, au = null, 
 const log = (...a) => console.log('[updater]', ...a);
 function set(next) { s = { ...s, err: false, ...next }; log(s.phase, s.version, s.phase === 'downloading' ? s.pct + '%' : ''); onChange(); }
 
-// Dotted numeric compare (1.10.0 > 1.9.0). Prerelease tags are ignored: only stable releases are offered.
-const parse = (v) => String(v).replace(/^v/, '').split('-')[0].split('.').map((n) => parseInt(n, 10) || 0);
-function newer(a, b) { const x = parse(a), y = parse(b); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; }
+// Version compare (1.10.0 > 1.9.0; 2.0.0 > 2.0.0-beta.1; beta.2 > beta.1): see version.cjs. The feed offers stable tags only.
+const { newer } = require('./version.cjs');
 
 function notifyOnce(v) {
   if (notified === v || !Notification.isSupported()) return;
   notified = v;
-  new Notification({ title: 'Pixel Cat', body: 'Update ' + v + ' is available. Open the tray menu.', silent: true }).show();
+  new Notification({ title: 'Pixel Pet', body: 'Update ' + v + ' is available. Open the tray menu.', silent: true }).show();
 }
 
 async function checkPortable() {

@@ -1,6 +1,6 @@
 {
   "name": "pixel-cat",
-  "version": "1.8.1",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -19,12 +19,12 @@
     "electron-builder": "^26.18.0"
   },
   "main": "desktop/main.cjs",
-  "description": "Pixel Cat: a pixel cat that lives on your Windows desktop",
-  "author": "Pixel Cat",
+  "description": "Pixel Pet: a pixel pet (cat, panda) that lives on your desktop",
+  "author": "Pixel Pet",
   "build": {
     "appId": "com.pixelcat.desktop",
-    "productName": "Pixel Cat",
-    "copyright": "Pixel Cat",
+    "productName": "Pixel Pet",
+    "copyright": "Pixel Pet",
     "directories": {
       "output": "dist",
       "buildResources": "build"
@@ -71,10 +71,10 @@
       "identity": "-",
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
-      "artifactName": "Pixel-Cat-${version}-mac.${ext}",
+      "artifactName": "Pixel-Pet-${version}-mac.${ext}",
       "extendInfo": {
         "LSUIElement": true,
-        "NSAppleEventsUsageDescription": "Pixel Cat reads the positions of your desktop icons from Finder so the cat can climb on them."
+        "NSAppleEventsUsageDescription": "Pixel Pet reads the positions of your desktop icons from Finder so your pet can climb on them."
       }
     },
     "nsis": {
@@ -82,11 +82,11 @@
       "perMachine": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Pixel Cat",
-      "artifactName": "Pixel-Cat-Setup-${version}.${ext}"
+      "shortcutName": "Pixel Pet",
+      "artifactName": "Pixel-Pet-Setup-${version}.${ext}"
     },
     "portable": {
-      "artifactName": "Pixel-Cat-${version}-portable.${ext}"
+      "artifactName": "Pixel-Pet-${version}-portable.${ext}"
     },
     "publish": [
       {

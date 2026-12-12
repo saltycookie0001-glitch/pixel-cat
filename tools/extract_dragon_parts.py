@@ -63,7 +63,7 @@ def build():
     # rump at ROOT (cell-8 px), rotated TAILREST degrees clockwise so the flipped part's root-to-tip line stands up like the reference.
     ts,TAILREST,ROOT=0.65,52,(48,160);fit['tail']=dict(s=ts,x=0,y=0)
     print('fit',{k:(round(v['s'],2),v['x'],v['y']) for k,v in fit.items()})
-    placed={n:snap(rs(raw[n],fit[n]['s']*fc),PAL) for n in NAMES}
+    placed={n:outline(snap(rs(raw[n],fit[n]['s']*fc),PAL)) for n in NAMES}
     H8,W8=cat.shape[0]*fc,cat.shape[1]*fc;pos={n:np.array([fit[n]['x']*fc,fit[n]['y']*fc]) for n in NAMES if n!='tail'}
     piv={n:blob(placed[n]) for n in NAMES if 'leg' in n}
     m=placed['head'][...,3]>0;hh=m.shape[0];cols=np.where(m[hh-8:].any(0))[0];piv['head']=((cols.min()+cols.max())/2.0,hh*0.88)

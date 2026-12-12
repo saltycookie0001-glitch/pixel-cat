@@ -3,18 +3,19 @@
 # Output (rig/): wing.png (near wing: arm, bones, starry membrane), wingF.png (far wing: same art, darker), bodyNW.png (the body without wings, same canvas as body.png),
 # wings.json (attach = shoulder joint in body.png pixels, pivot = joint in the wing image, S = scale of the wings against the body art).
 # Method: the wings are palette-snapped art on a mid-dark body, so colour alone cannot split the dark arm from the back: a hand-measured polygon (WING, in body.png pixels,
-# re-measure if body.png is redrawn) holds wing + arm + membrane; BACK is the body's back line under it. Wing = polygon pixels (outline removed, holes filled, scaled by S, a fresh 2 px peach
-# outline). Body = everything outside the polygon, plus the area between BACK and the polygon bottom filled with the body colour, plus a fresh outline along the new back.
+# re-measure if body.png is redrawn) holds wing + arm + membrane; BACK is the body's back line under it. Wing = polygon pixels (outline removed, holes filled, scaled by S, a fresh 1 px dark
+# outline from dragon_outline.py). Body = everything outside the polygon, plus the area between BACK and the polygon bottom filled with the body colour, plus a fresh outline along the new back.
 # Deterministic (no randomness). Arg: optional PNG path for the contact sheet (flap angles -60..+40 over the body, wings behind it).
 import json, os, sys
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
+from dragon_outline import outline, DARK
 HERE = os.path.dirname(os.path.abspath(__file__))
 RIG = os.path.join(HERE, '..', 'assets', 'sprites', 'dragon', 'rig')
 S = 1.6                      # wing scale against the body art (a baby dragon with show-off wings)
 SHOULDER = (76, 66)          # where the arm meets the back (body.png px)
-PEACH = [(234, 219, 214), (204, 184, 183)]
+PEACH = [DARK]             # the shared dark outline of tools/dragon_outline.py (was a 2 px peach one)
 BODYC = (72, 53, 81)
 # polygon of everything that is wing (arm, bones, membrane, the dorsal spike under it) plus a few rows below the back line (hidden behind the body when drawn)
 WING = [(0, 0), (97, 0), (97, 44), (90, 46), (90, 57), (94, 62), (93, 71), (86, 78), (76, 80), (66, 77), (56, 72), (46, 68), (38, 65), (30, 63), (22, 62), (19, 58), (17, 54), (0, 54)]
@@ -41,7 +42,8 @@ def over(base, top): # alpha-composite two RGBA uint8 arrays (top has alpha 0 or
 def build():
     a = np.asarray(Image.open(os.path.join(RIG, 'body.png')).convert('RGBA')).copy(); H, W = a.shape[:2]
     op = a[..., 3] > 0; mx = a[..., :3].max(2).astype(int); mn = a[..., :3].min(2).astype(int)
-    outl = op & ((mx - mn) <= 24) & (mx >= 95)          # the peach outline and its grey anti-alias
+    rim = op & ~ndi.binary_erosion(np.pad(op, 1), structure=np.ones((3, 3)))[1:-1, 1:-1]   # body.png carries the shared 1 px dark outline
+    outl = rim | (op & ((mx - mn) <= 24) & (mx >= 95))   # the dark rim, plus any peach line left inside the silhouette
     core = op & ~outl; inW = poly((H, W), WING); belowB = below_back((H, W))
     # ---- body without wings
     bc = core & ~inW
@@ -50,7 +52,7 @@ def build():
     body[fill & ~bc, :3] = BODYC; body[fill & ~bc, 3] = 255
     solid = body[..., 3] > 0
     keep = (outl & ~inW)                                   # original outline outside the cut stays as it was
-    rg = ring(solid, 2, (keep, a))
+    rg = ring(solid, 1, (keep, a))
     body = over(rg, body)
     # ---- wings: polygon pixels, outline removed, holes filled, scaled, fresh outline
     wc = core & inW
@@ -63,10 +65,11 @@ def build():
     sc = np.asarray(Image.fromarray(wimg, 'RGBA').resize((nw, nh), Image.BICUBIC)).copy(); sc[..., 3] = np.where(sc[..., 3] >= 128, 255, 0)
     sc[sc[..., 3] == 0, :3] = 0
     P = 3; sc = np.pad(sc, ((P, P), (P, P), (0, 0)))      # room for the outline
-    full = ring(sc[..., 3] > 0, 2); full = over(full, sc)
+    full = outline(over(ring(sc[..., 3] > 0, 1), sc))
     piv = ((SHOULDER[0] - x0) * S + P, (SHOULDER[1] - y0) * S + P)
     far = full.copy(); k = far[..., 3] > 0; far[k, :3] = (far[k, :3].astype(float) * 0.66 + np.array([8, 0, 20])).clip(0, 255).astype(np.uint8)
     Image.fromarray(full, 'RGBA').save(os.path.join(RIG, 'wing.png')); Image.fromarray(far, 'RGBA').save(os.path.join(RIG, 'wingF.png'))
+    body = outline(body)
     Image.fromarray(body, 'RGBA').save(os.path.join(RIG, 'bodyNW.png'))
     meta = {'S': S, 'attach': list(SHOULDER), 'wing': {'w': full.shape[1], 'h': full.shape[0], 'pivot': [round(piv[0], 2), round(piv[1], 2)]},
             'wingF': {'w': far.shape[1], 'h': far.shape[0], 'pivot': [round(piv[0], 2), round(piv[1], 2)]}, 'bodyNW': {'w': W, 'h': H}}

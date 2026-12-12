@@ -3,6 +3,7 @@
 # Deterministic (fixed k-means seed). No flips: the dragon sheet faces like the cat's natives (sit/groom/play front, walk/pounce right, sleep/stretch/scared left).
 # The "z z z" of the sleep cell and any other small blob is dropped (only the biggest blob of a cell is kept). Run: python tools/extract_dragon.py [contact.png]
 import json,os,sys
+from dragon_outline import outline
 import numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
@@ -54,7 +55,7 @@ def crop(a): return a[np.ix_(np.where((a[...,3]>0).any(1))[0],np.where((a[...,3]
 
 if __name__=='__main__':
     cut=cut_sheet(os.path.join(ART,'sheet-base.png'))
-    F=CAT_SIT_H*BABY/cut[0].shape[0];sc=[rescale(a,F) for a in cut];PAL=make_palette(sc);sc=[crop(snap(a,PAL)) for a in sc]
+    F=CAT_SIT_H*BABY/cut[0].shape[0];sc=[rescale(a,F) for a in cut];PAL=make_palette(sc);sc=[outline(crop(snap(a,PAL))) for a in sc]
     os.makedirs(SP,exist_ok=True);man={}
     for nm,a in zip(NAMES,sc):
         Image.fromarray(a,'RGBA').save(os.path.join(SP,nm+'.png'));h,w=a.shape[:2]

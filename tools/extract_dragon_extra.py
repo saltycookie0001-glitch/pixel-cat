@@ -15,7 +15,7 @@ PAL=base_palette()
 def foot_x(a):
     cols=np.where((a[-6:,:,3]>0).any(0))[0];return (cols.min()+cols.max())/2
 def tidy(fr,feet=True,pad=True): # pad: all frames on one canvas, bottoms aligned, feet (or box centres) on one column
-    fr=[crop(snap(rescale(a,F),PAL)) for a in fr]
+    fr=[outline(crop(snap(rescale(a,F),PAL))) for a in fr]
     if not pad: return fr
     ax=[foot_x(a) if feet else a.shape[1]/2 for a in fr];half=int(np.ceil(max(max(ax),max(a.shape[1]-x for a,x in zip(fr,ax)))));W=2*half;H=max(a.shape[0] for a in fr);out=[]
     for a,x in zip(fr,ax):
@@ -34,7 +34,7 @@ def back_view():
     a=np.dstack([im.clip(0,255).astype(np.uint8),(m*255).astype(np.uint8)])[y0:y1,x0:x1];a[a[...,3]==0,:3]=0
     return a
 def back_sit(): # scaled to the base sit height
-    a=back_view();h=man['sit']['h'];return crop(snap(rescale(a,h/a.shape[0]),PAL))
+    a=back_view();h=man['sit']['h'];return outline(crop(snap(rescale(a,h/a.shape[0]),PAL)),depth=8) # the jpeg's peach outline is thicker than the sheets' (up to ~6 px)
 
 A=os.path.join(ART,'sheet-%s.png');os.makedirs(AN,exist_ok=True)
 wd=cut_sheet(A%'walk-depth');tj=cut_sheet(A%'turn-jump');eat=cut_sheet(A%'eat')

@@ -6,6 +6,7 @@ import json,os,sys
 import numpy as np
 from PIL import Image
 from extract_dragon import SP,crop
+from dragon_outline import outline
 RIG=os.path.join(SP,'rig');AN=os.path.join(SP,'anim');M=json.load(open(os.path.join(RIG,'rig.json')))
 P=dict((n,Image.open(os.path.join(RIG,n+'.png')).convert('RGBA')) for n in ['head','body','tail','flegN','flegF','hlegN','hlegF'])
 CV=900;C=(CV//2,CV//2) # canvas and the body pivot on it
@@ -40,8 +41,8 @@ def feet_pad(a): # one frame, tight crop (the jump frames come padded)
 frames=[pose(TB+1.5*np.sin(2*np.pi*k/4),cyc(k),bob=(0,-3*np.sin(2*np.pi*k/4)**2),tail=(-0.3+0.1*np.sin(2*np.pi*k/4),1.0)) for k in range(4)]
 reach=pose(TB+4,{'flegN':REACH+10,'flegF':REACH-5,'hlegN':MID+12,'hlegF':MID-12},head=-14)
 ledge=pose(38,{'flegN':112,'flegF':100,'hlegN':60,'hlegF':48},head=-4,tail=(-0.55,0.85))
-fr=hand(frames+[reach]);climb,reach=fr[:4],fr[4]
-ledge=crop(ledge)
+fr=hand(frames+[reach]);climb,reach=[outline(a) for a in fr[:4]],outline(fr[4])
+ledge=outline(crop(ledge))
 jmp=lambda i:np.asarray(Image.open(os.path.join(AN,f'jump_{i}.png')).convert('RGBA'))
 out={'climb':climb,'climbreach':[reach],'climbledge':[ledge],'jumpdown':[feet_pad(jmp(3))],'land':[feet_pad(jmp(0))]}
 man=json.load(open(os.path.join(SP,'manifest.json')));meta={}

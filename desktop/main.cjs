@@ -6,6 +6,7 @@ const updater = require('./updater.cjs');
 const icons = require('./icons.cjs');
 const migrate = require('./migrate.cjs');
 const displays = require('./displays.cjs');
+const lifestats = require('./lifestats.cjs');
 const AUMID = 'com.pixelcat.desktop'; // kept across the rename: it is also the name of the Windows login-item (Run) value
 
 // Packaged: the asar root. Dev (electron desktop/main.cjs): the project folder.
@@ -15,7 +16,7 @@ const DEBUG = process.env.PIXELCAT_DEBUG === '1';
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png' };
 let chosenDisplay = null; // saved display id (userData/display.json); null or a missing display = the primary
 let win = null, tray = null, timers = [], lastTip = '', helperFailed = false;
-let state = { pet: 'cat', mood: 0, energy: 0, hunger: 0, sound: false, quiet: true, laser: false };
+let state = { pet: 'cat', mood: 0, energy: 0, hunger: 0, sound: false, quiet: true, laser: false, tier: '', gifts: 0, streak: 0, kinds: {} };
 
 // Custom scheme gives a stable origin (pixelcat://app) so localStorage survives restarts (an http port would change).
 protocol.registerSchemesAsPrivileged([{ scheme: 'pixelcat', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
@@ -97,13 +98,18 @@ function buildMenu() {
 // Portable exe unpacks to a temp dir, so process.execPath would break the login item: use the real exe path.
 // macOS: the login item is the app bundle itself, no path/args.
 const LOGIN = MAC ? {} : app.isPackaged ? { path: process.env.PORTABLE_EXECUTABLE_FILE || process.execPath, args: [] } : { path: process.execPath, args: [path.join(__dirname, 'main.cjs')] };
-const statsText = () => 'Mood ' + Math.round(state.mood) + '  Energy ' + Math.round(state.energy) + '  Fed ' + Math.round(state.hunger);
 function showCredits() {
   let text = 'Credits file not found.';
   try { text = fs.readFileSync(path.join(ROOT, 'CREDITS.txt'), 'utf8'); } catch { /* keep fallback */ }
   dialog.showMessageBox({ type: 'info', title: 'Pixel Pet - Credits', message: 'Pixel Pet', detail: text, buttons: ['OK'] });
 }
-function showStats() { new Notification({ title: 'Pixel Pet', body: statsText(), silent: true }).show(); }
+let statsOpen = false;
+function showStats() { // a small message box: mood, energy, fed, bond, streak and gifts by kind (one at a time)
+  if (statsOpen) return;
+  statsOpen = true;
+  dialog.showMessageBox({ type: 'info', title: 'Pixel Pet', message: 'Pixel Pet' + (state.pet === 'cat' ? '' : ' (' + PETS.find(([id]) => id === state.pet)[1] + ')'), detail: lifestats.statsDetail(state), buttons: ['OK'] })
+    .catch(() => {}).finally(() => { statsOpen = false; });
+}
 
 async function start() {
   chosenDisplay = displays.loadChoice(displayFile());
@@ -163,8 +169,8 @@ async function start() {
     if (!s || ![s.mood, s.energy, s.hunger].every(Number.isFinite)) return;
     const pet = PETS.some(([id]) => id === s.pet) ? s.pet : 'cat';
     const changed = state.pet !== pet || state.sound !== !!s.sound || state.quiet !== (s.quiet !== false) || state.laser !== !!s.laser;
-    state = { pet, mood: s.mood, energy: s.energy, hunger: s.hunger, sound: !!s.sound, quiet: s.quiet !== false, laser: !!s.laser };
-    const tip = 'Pixel Pet' + (pet === 'cat' ? '' : ' (' + PETS.find(([id]) => id === pet)[1] + ')') + ': ' + statsText();
+    state = { pet, mood: s.mood, energy: s.energy, hunger: s.hunger, sound: !!s.sound, quiet: s.quiet !== false, laser: !!s.laser, ...lifestats.cleanLife(s) };
+    const tip = lifestats.tooltip(pet === 'cat' ? '' : ' (' + PETS.find(([id]) => id === pet)[1] + ')', state);
     if (tip !== lastTip) { lastTip = tip; tray.setToolTip(tip); }
     if (changed) buildMenu();
   });

@@ -33,6 +33,10 @@ import { DRAW_MS, isStill } from './framerate.js';
 import { FLYSTATE, goFly } from './fly.js';
 import { FIRESTATE, goFire, initFire, stepFire, drawFire, flamesOn } from './dragonfire.js';
 import { loadFlyArt } from './flyrig.js';
+import { initLife, lifeStep, flushLife, lifeHooks, SWITCH } from './lifeloop.js';
+import { GIFTSTATE, drawGifts, giftHit, giftClick, giftBusy } from './gift.js';
+import { SULKSTATE } from './greet.js';
+import { moodBias } from './life.js';
 
 const STEP = 1 / 60;
 const canvas = document.getElementById('stage');
@@ -51,7 +55,7 @@ if (saved.t) { driftStats(stats, false, false, Math.min((Date.now() - saved.t) /
 const sound = new Sound();
 sound.quiet = saved.quiet;
 const sprites = makeSprites();
-addStates(WALK); addStates(ROAM); addStates(HOUSE); addStates(HOME); addStates(CARRY); addStates(STALKCLIMB); addStates(FLYSTATE); addStates(FIRESTATE); // walk (surfaces), desktop-only states: hop, rummage, enter, chore, carry
+addStates(WALK); addStates(ROAM); addStates(HOUSE); addStates(HOME); addStates(CARRY); addStates(STALKCLIMB); addStates(FLYSTATE); addStates(FIRESTATE); addStates(GIFTSTATE); addStates(SULKSTATE); // walk (surfaces), desktop-only states: hop, rummage, enter, chore, carry
 const g = {
   W: 0, H: 0, P: 4, gy: 0, time: 0, sprites, audio: sound, fx: new Particles(), scene: desktop ? new DesktopScene() : new Scene(), desktop, groundOff: desktop ? 0 : 3, exactH: 0, icons: [], iconRaw: null, junk: null,
   cat: new Cat(stats, 100), ball: makeBall(60, 20), laser: { on: false, vis: false, x: 0, y: 0, hit: 0 },
@@ -60,7 +64,7 @@ const g = {
 g.ball.onBounce = (v) => sound.thud(v);
 const blinker = g.blinker = new Blinker();
 g.cat.sprites = sprites;
-if (location.search.includes('debug')) window.__pixelCat = { g, fill, goRide, rideOk, setState, stats, climb, rummage, step, goHome, goRoof, goBowl, goPost, surfacesOf, curSurf, carryStart, carryEnd, render, goStalk: (rise) => goStalk(g, g.cat, rise), goFly: (plan) => goFly(g, g.cat, plan), goFire: () => goFire(g, g.cat) }; // test hook
+if (location.search.includes('debug')) window.__pixelCat = { g, fill, goRide, rideOk, setState, stats, climb, rummage, step, goHome, goRoof, goBowl, goPost, surfacesOf, curSurf, carryStart, carryEnd, render, goStalk: (rise) => goStalk(g, g.cat, rise), goFly: (plan) => goFly(g, g.cat, plan), goFire: () => goFire(g, g.cat), ...lifeHooks(g) }; // test hook
 
 const ui = createUI({
   feed() { sound.tick(); feed(); },
@@ -73,7 +77,7 @@ function setSound(on) { soundPref = on; sound.setEnabled(on); ui.setSound(on); p
 function gesture() { g.lastTouch = g.time; sound.unlock(); if (soundPref === null) setSound(true); } // first gesture enables sound unless user chose
 let dismissed = saved.dismissed;
 function persist() { save(PET.id, stats, soundPref, traits, sound.quiet, dismissed); }
-setBeforeReload(persist); // a pet switch reloads the page: save first (the 4 s timer may be far from due)
+setBeforeReload(() => { persist(); flushLife(g); try { sessionStorage.setItem(SWITCH, '1'); } catch { /* ignore */ } }); // the reload is a pet switch: no greeting after it // a pet switch reloads the page: save first (the 4 s timer may be far from due)
 
 function toast(m, important) { ui.toast(m); if (desktop && important) window.desktopPet.notify(m); }
 function feed() {
@@ -147,11 +151,12 @@ layout();
 resetYarn();
 g.ball.x = g.W * 0.75;
 
+initLife(g, saved.t); // affection, gifts and greetings (own storage key)
 if (desktop) loadHouse(g);
 if (desktop && PET.stalk) loadStalk(g); // the panda's bamboo stalk
 initFire(g); // the dragon's flames (flame.js)
 if (desktop) initCloud(g, { dismissed, act: (a) => window.desktopPet.updateAction(a), onDismiss: (v) => { dismissed = v; persist(); } });
-bindInput(canvas, g, { carryStart: (p) => carryStart(g, p), carryEnd: () => carryEnd(g), gesture, catClick: () => onCatClick(g), houseHit: (p) => houseHit(g, p), houseClick: () => houseClick(g), cloudHit: (p) => cloudHit(g, p), cloudClick: (w) => cloudClick(g, w) });
+bindInput(canvas, g, { carryStart: (p) => carryStart(g, p), carryEnd: () => carryEnd(g), gesture, catClick: () => onCatClick(g), houseHit: (p) => houseHit(g, p), giftHit: (p) => giftHit(g, p), giftClick: () => giftClick(g), houseClick: () => houseClick(g), cloudHit: (p) => cloudHit(g, p), cloudClick: (w) => cloudClick(g, w) });
 if (desktop) {
   setupDesktop(g, { stats, sound, commands: { fill() { gesture(); fill(); }, quiet() { sound.setQuiet(!sound.quiet); persist(); }, feed() { gesture(); feed(); }, laser: toggleLaser, yarn: resetYarn, sound() { gesture(); setSound(!sound.on); } } });
 }
@@ -164,6 +169,7 @@ function step(dt) {
   g.petting = g.overCat && g.stroke > 6 && !g.ball.drag && g.cat.state !== 'carry';
   if (g.petting) g.lastTouch = g.time;
   if (desktop) rideStep(g, dt);
+  lifeStep(g, dt);
   updateCat(g, dt);
   if (desktop) updateCloud(g, dt);
   blinker.update(g, dt);
@@ -173,7 +179,7 @@ function step(dt) {
   if (g.junk && (g.junk.age += dt) > 25) g.junk = null;
   g.laser.hit = Math.max(0, g.laser.hit - dt);
   sound.setPurr(g.cat.purring);
-  driftStats(stats, isActive(g.cat), g.cat.state === 'sleep', dt); tickAppetite(stats, dt); // ponytail: sim time only; a suspended laptop adds nothing until the next start (catchUp)
+  driftStats(stats, isActive(g.cat), g.cat.state === 'sleep', dt, moodBias(g.aff ?? 50)); tickAppetite(stats, dt); // ponytail: sim time only; a suspended laptop adds nothing until the next start (catchUp)
   if (g.bowl && g.cat.state !== 'eat' && g.cat.state !== 'walk') { g.bowl.age = (g.bowl.age || 0) + dt; if (g.bowl.age > 15) { g.bowl = null; } }
   if ((uiT += dt) > 0.12) { uiT = 0; ui.update(stats); }
   if ((saveT += dt) > 4) { saveT = 0; persist(); }
@@ -193,6 +199,7 @@ function render(t) {
     drawCloud(ctx, P, g);
     if (g.bowl) drawBowl(ctx, P, g.bowl.x, g.gy + (desktop ? 0 : 6), g.bowl.food);
     if (g.junk) drawJunk(ctx, P, g.junk);
+    drawGifts(ctx, P, g, t);
   }
   g.cat.draw(ctx, P, sprites, g.cat.y, t);
   drawFire(ctx, g); // flames and fireballs: drawn only, never a hit target
@@ -215,7 +222,7 @@ function frame(now) {
     if (n === 6 * SPEED) acc = 0;
     // Desktop pet idles on the taskbar all day: cap drawing at ~30 fps to save CPU (simulation still steps at 60 Hz).
     // ponytail: ~30 fps while something moves, ~15 fps when the cat sits/sleeps (the full-screen transparent window is costly to repaint); upgrade: draw only dirty rects.
-    const idle = isStill(g.cat, g.fx, g.ball, g.laser, flamesOn(g)); // after stepping: the state may have changed
+    const idle = isStill(g.cat, g.fx, g.ball, g.laser, flamesOn(g) || giftBusy(g)); // after stepping: the state may have changed
     if (!desktop || now - lastDraw >= (idle ? DRAW_MS.still : DRAW_MS.moving)) { render(now / 1000); lastDraw = now; }
   } catch (e) { if (!frame.failed) { frame.failed = true; console.error('[pixelcat] frame error (logged once)', e); } }
 }
@@ -228,8 +235,8 @@ setState(g, 'sit');
 requestAnimationFrame(frame);
 canvas.classList.add('ready');
 
-document.addEventListener('visibilitychange', () => { sound.setHidden(document.hidden); if (document.hidden) persist(); });
-window.addEventListener('pagehide', persist);
+document.addEventListener('visibilitychange', () => { sound.setHidden(document.hidden); if (document.hidden) { persist(); flushLife(g); } });
+window.addEventListener('pagehide', () => { persist(); flushLife(g); });
 
 // Load sprites; retry a few times so art that lands late is picked up without a manual reload.
 let tries = 0;

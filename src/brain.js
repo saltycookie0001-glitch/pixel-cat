@@ -9,6 +9,8 @@ import { rideOk, goRide } from './ride.js';
 import { stalkScore, goStalk } from './stalkclimb.js';
 import { flyScore, goFly } from './fly.js';
 import { fireScore, goFire } from './dragonfire.js';
+import { giftScore, goGift } from './gift.js';
+import { cuddlyTerm } from './life.js';
 import { hourNow, sleepNudge, zoomNudge, HUNGRY } from './rhythm.js';
 
 export const newTraits = () => {
@@ -67,7 +69,7 @@ const ACTIONS = {
   zoomies: [(g, c, T, h) => (c.cd.zoom > 0 || c.stats.energy < 55 ? 0 : zoomNudge(h) * T.playful * 45), zoomies],
   seekAttention: [(g, c, T) => {
     const quiet = g.time - (g.lastTouch ?? 0);
-    return c.cd.attn > 0 || quiet < 150 || !pointerKnown(g) ? 0 : Math.min(70, (quiet - 150) / 2) * (0.4 + T.cuddly);
+    return c.cd.attn > 0 || quiet < 150 || !pointerKnown(g) ? 0 : Math.min(70, (quiet - 150) / 2) * (0.4 + T.cuddly + cuddlyTerm(g.aff ?? 50));
   }, seek],
   // Desktop only: hop onto an icon and sit or nap there; rummage through the Recycle Bin.
   climb: [(g, c, T) => (!g.desktop || c.cd.climb > 0 || c.perch || c.stats.energy < 25 || !g.icons.some((i) => canStand(g, i)) ? 0 : 14 + T.curious * 25 + T.playful * 10), climb],
@@ -82,7 +84,8 @@ const ACTIONS = {
   post: [(g, c, T) => (!homeOk(g) || c.cd.house > 0 || c.perch || c.stats.energy < 30 ? 0 : 7 + T.playful * 20), goPost],
   bamboo: [stalkScore, (g, c) => goStalk(g, c)], // panda only (needs the stalk art, pets.js flag)
   fly: [flyScore, (g, c) => goFly(g, c)], fire: [fireScore, (g, c) => goFire(g, c)], // dragon only (pets.js flags fly, fire): rare, each with its own cooldown
-  followCursor: [(g, c, T) => (c.cd.follow > 0 || !pointerNear(g, 260) ? 0 : T.cuddly * 50), follow],
+  gift: [giftScore, (g, c) => goGift(g, c)], // brings a small present now and then (gift.js)
+  followCursor: [(g, c, T) => (c.cd.follow > 0 || !pointerNear(g, 260) ? 0 : Math.max(0, T.cuddly + cuddlyTerm(g.aff ?? 50)) * 50), follow], // a bonded pet is a little more cuddly
 };
 
 const LEAVES = new Set(['wander', 'playBall', 'zoomies', 'seekAttention', 'followCursor', 'home', 'bowl', 'post', 'beg', 'ride']);

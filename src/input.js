@@ -23,6 +23,7 @@ export function bindInput(canvas, g, api) {
     if (ch) down = { id: e.pointerId, kind: 'cloud', which: ch };
     else if (hitBall(p, e.pointerType === 'touch')) { down = { id: e.pointerId, kind: 'ball' }; grab(g.ball, p.x, p.y, performance.now() / 1000); canvas.style.cursor = 'grabbing'; }
     else if (hitCat(p)) down = { id: e.pointerId, kind: 'cat', cx: e.clientX, cy: e.clientY, t: performance.now(), moved: 0 };
+    else if (api.giftHit?.(p)) down = { id: e.pointerId, kind: 'gift' }; // a gift on the floor: click to accept
     else if (api.houseHit?.(p)) down = { id: e.pointerId, kind: 'house' }; // the cat is inside: knock on the house
     if (down) canvas.setPointerCapture(e.pointerId);
   });
@@ -44,6 +45,7 @@ export function bindInput(canvas, g, api) {
     if (!down || down.id !== e.pointerId) return;
     if (down.kind === 'ball') { release(g.ball, performance.now() / 1000); g.cat.cd.ball = 0; canvas.style.cursor = 'grab'; }
     else if (down.kind === 'cloud') { if (!cancel && api.cloudHit(last)) api.cloudClick(down.which); }
+    else if (down.kind === 'gift') { if (!cancel && api.giftHit(last)) api.giftClick(); }
     else if (down.kind === 'house') { if (!cancel && api.houseHit(last)) api.houseClick(); }
     else if (down.carry) api.carryEnd(); // let go (also on cancel): she falls
     else if (!cancel && down.moved < 10 && performance.now() - down.t < 500) api.catClick();

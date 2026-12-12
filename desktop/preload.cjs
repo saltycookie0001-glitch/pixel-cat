@@ -19,6 +19,15 @@ contextBridge.exposeInMainWorld('desktopPet', {
     cb({ phase: u.phase, version: /^\d+\.\d+\.\d+$/.test(u.version) ? u.version : '', pct: Number.isInteger(u.pct) ? Math.min(100, Math.max(0, u.pct)) : 0, portable: u.portable === true, err: u.err === true });
   }),
   updateAction: (a) => { if (a === 'download' || a === 'install') ipcRenderer.send('update-action', a); },
-  sendState: (s) => ipcRenderer.send('state', s),
+  // the life fields are checked again in main.cjs (lifestats.cjs); sandboxed preloads cannot require local files
+  sendState: (s) => {
+    if (!s || typeof s !== 'object') return;
+    const int = (v) => (Number.isInteger(v) ? Math.min(1e6, Math.max(0, v)) : 0), k = s.kinds && typeof s.kinds === 'object' ? s.kinds : {};
+    ipcRenderer.send('state', {
+      pet: String(s.pet).slice(0, 12), mood: +s.mood, energy: +s.energy, hunger: +s.hunger, sound: s.sound === true, quiet: s.quiet !== false, laser: s.laser === true,
+      tier: ['Shy', 'Friendly', 'Close', 'Bonded'].includes(s.tier) ? s.tier : '', gifts: int(s.gifts), streak: int(s.streak),
+      kinds: Object.fromEntries(Object.keys(k).filter((n) => /^[a-z]{1,12}$/.test(n)).slice(0, 16).map((n) => [n, int(k[n])])),
+    });
+  },
   notify: (msg) => ipcRenderer.send('notify', String(msg)),
 });

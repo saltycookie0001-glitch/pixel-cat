@@ -2,6 +2,7 @@
 // v2 shape: { v: 2, prefs: { sound, quiet, dismissed }, pets: { cat: {...stats, traits}, panda: {...} } }, written with a single setItem.
 // The old key 'pixel-cat-v1' is never deleted. It is only read once (migration) and, in 2.0.x, mirrored on every save so a rollback to 1.x keeps the cat.
 // ponytail: the mirror write is rollback safety for 2.0.x; remove it (and the legacy read) in v2.2.
+import { LIFE_KEY, parseLife } from './life.js';
 export const KEY = 'pixel-pet-v2', LEGACY = 'pixel-cat-v1';
 const PET_IDS = ['cat', 'panda', 'dragon'];
 const TRAITS = ['playful', 'lazy', 'cuddly', 'curious'];
@@ -73,4 +74,11 @@ export function save(petId, stats, sound, traits, quiet = true, dismissed = '') 
   st.prefs = { sound, quiet, dismissed };
   put(KEY, st);
   if (st.pets.cat) put(LEGACY, legacyShape(st.pets.cat, st.prefs)); // ponytail: 2.0.x rollback mirror, remove in v2.2
+}
+
+// Life memory (affection, gifts: life.js) lives under its own key, so the stats keys above stay byte-identical for older builds.
+export const loadLife = () => parseLife(get(LIFE_KEY));
+export function saveLife(life) { // false when nothing was written (saved data from a newer version is read only)
+  if (parseLife(get(LIFE_KEY)).future) return false;
+  put(LIFE_KEY, life); return true;
 }

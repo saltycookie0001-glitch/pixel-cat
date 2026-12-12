@@ -4,6 +4,8 @@ import { cloudHit, setUpdate } from './cloud.js';
 import { setWindow } from './ride.js';
 import { houseHit } from './home.js';
 import { PET, setPet } from './pets.js';
+import { giftHit } from './gift.js';
+import { lifeStat } from './lifeloop.js';
 
 export function setupDesktop(g, api) {
   const dp = window.desktopPet;
@@ -15,7 +17,7 @@ export function setupDesktop(g, api) {
   };
   const hit = (p) => g.cat.hitPixel(g.sprites, g.P, g.cat.y, p.x, p.y) ||
     (!g.boost && (Math.hypot(p.x - g.ball.x, p.y - g.ball.y) <= g.ball.r + 7 ||
-    !!cloudHit(g, p) || houseHit(g, p) || !!(g.bowl && Math.abs(p.x - g.bowl.x) <= 9 && p.y >= g.gy - 11 && p.y <= g.gy + 2))); // props are hidden while the cat rides a window
+    !!cloudHit(g, p) || houseHit(g, p) || giftHit(g, p) || !!(g.bowl && Math.abs(p.x - g.bowl.x) <= 9 && p.y >= g.gy - 11 && p.y <= g.gy + 2))); // props are hidden while the cat rides a window
   const evaluate = () => {
     if (!cur) { if (!down && !g.ball.drag) set(false); return; }
     const inWin = cur.y >= 0 && cur.y <= g.H / g.cssU && cur.x >= 0;
@@ -44,7 +46,7 @@ export function setupDesktop(g, api) {
   dp.onUpdate((u) => setUpdate(g, u));
   dp.onMic((on) => api.sound.setCall(on));
   dp.onCommand((name) => { if (name.startsWith('pet:')) return setPet(name.slice(4)); if (Object.hasOwn(api.commands, name)) api.commands[name](); });
-  setInterval(() => dp.sendState({ ...api.stats, pet: PET.id, sound: api.sound.on, quiet: api.sound.quiet, laser: g.laser.on }), 1500);
+  setInterval(() => dp.sendState({ ...api.stats, pet: PET.id, sound: api.sound.on, quiet: api.sound.quiet, laser: g.laser.on, ...lifeStat(g) }), 1500);
   // Re-check hit state while the cat moves under a still cursor.
   setInterval(evaluate, 100);
 }

@@ -21,7 +21,7 @@ const TURN = { min: 40, rest: 12 }; // reversing: only when the target is furthe
 const WALK = { accel: 110, brake: 260, slowT: 0.45, minSpeed: 9, wind: [0.4, 0.8] }; // ease in/out: accel/brake in units/s^2, start slowing slowT s before the target
 const POSE = { sit: 'sit', walk: 'walk', groom: 'groom', stretch: 'stretch', sleep: 'sleep', pounce: 'pounce', scared: 'scared',
   eat: 'sit', pet: 'sit', grumpy: 'sit', annoyed: 'sit', look: 'sit', stalk: 'walk', crouch: 'sit', bat: 'play' }; // crouch/windup use the low sit pose (the pounce sprite is a mid-air leap)
-const BUSY = new Set(['pounce', 'bat', 'crouch', 'pet', 'eat', 'scared', 'grumpy', 'annoyed', 'hop', 'climb', 'rummage', 'enter', 'leave', 'hide', 'chore', 'carry', 'bamboo', 'fly', 'fire']);
+const BUSY = new Set(['pounce', 'bat', 'crouch', 'pet', 'eat', 'scared', 'grumpy', 'annoyed', 'hop', 'climb', 'rummage', 'enter', 'leave', 'hide', 'chore', 'carry', 'bamboo', 'fly', 'fire', 'gift', 'sulk']);
 const ENTER = { ...BALL_ENTER }, UPDATE = { ...BALL_UPDATE };
 export const margin = (g) => (g.desktop ? 20 : clamp(g.W * 0.07, 14, 24)); // desktop: half a wide pose + edge room
 
@@ -50,10 +50,10 @@ export function setState(g, name, o = {}) {
 export const isActive = (c) => ['pounce', 'bat', 'crouch', 'stalk'].includes(c.state) ||
   (c.state === 'walk' && c.goal && (c.goal.kind === 'laser' || c.goal.busy));
 
-export function driftStats(s, active, sleeping, dt) {
+export function driftStats(s, active, sleeping, dt, bias = 0) { // bias: affection shifts the mood baseline (life.js moodBias)
   s.hunger = clamp(s.hunger - (sleeping ? 0.1 : 0.26) * dt, 0, 100);
   s.energy = clamp(s.energy + (sleeping ? 2.2 : -0.2 - (active ? 0.5 : 0)) * dt, 0, 100);
-  const target = 55 + (s.hunger > 60 ? 10 : 0) + (s.energy > 60 ? 8 : 0) - (s.hunger < 25 ? 35 : 0) - (s.energy < 15 ? 20 : 0);
+  const target = 55 + (s.hunger > 60 ? 10 : 0) + (s.energy > 60 ? 8 : 0) - (s.hunger < 25 ? 35 : 0) - (s.energy < 15 ? 20 : 0) + bias;
   s.mood = clamp(s.mood + (target - s.mood) * Math.min(1, 0.025 * dt), 0, 100);
 }
 

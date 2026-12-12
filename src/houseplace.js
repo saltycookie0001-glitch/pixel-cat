@@ -20,3 +20,10 @@ export function findSpot(icons, W, gy, w, h, margin) {
   }
   return { x0: xmax, by: gy, free: false };
 }
+
+// Is a floor item's box (half width w, height up, bottom at gy) clear of every icon (with its label area) and the house?
+export function itemClear(icons, house, x, gy, w, up) {
+  const obs = icons.map(iconBox);
+  if (house) obs.push({ l: house.x0, r: house.x0 + house.w, t: house.y0, b: house.by });
+  return !hits(obs, x - w, gy - up, 2 * w, up + 1);
+}

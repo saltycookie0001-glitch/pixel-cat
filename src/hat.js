@@ -1,6 +1,6 @@
 // Santa hat: a worn sprite (assets/sprites/hat-santa.png, 1 art px = 1 image px) drawn on the pet's head from Dec 1 to Jan 15, or when the tray toggle says so.
 // Per-pet head anchors come from <pet>/hat.json (tools/make_hat_anchors.py): { sink, head, poses: { pose: { d: facing, s: [x, y], f: [[x, y] or null per frame], k: sink override } } }, x/y = top of the head in sprite px.
-// Pixel rules: integer device px per hat px (nearest neighbour, no smoothing, no rotation), so the hat stays crisp. ponytail: the hat is not rotated with the head and is not a click target; rotating needs a pixel-safe 90 degree step art set.
+// Pixel rules: integer device px per hat px (nearest neighbour, no smoothing, no canvas rotation), so the hat stays crisp. A head that tilts (climbing) gets a pre-rendered tilted hat (30 / 45 / 60 / 90 deg, tools/make_hat_rot.py), chosen per pose or frame by the "r" angle in hat.json. ponytail: only those fixed angles, no free rotation; the hat is not a click target.
 import { PET } from './pets.js';
 export const HAT_KEY = 'pixel-pet-hat';
 const PX = 3; // sprite px per hat px (the pets' art grid is about 3 px)
@@ -27,17 +27,18 @@ async function loadVariant(v, angles, q) {
   const im = await img('assets/sprites/' + v.img + q); if (!im) return null;
   const rot = {};
   await Promise.all(angles.map(async (a) => { const t = await img('assets/sprites/' + v.img.replace('.png', '-r' + a + '.png') + q); if (t) rot[a] = { img: t, ax: (t.naturalWidth - 1) / 2, ay: (t.naturalHeight - 1) / 2 }; }));
-  return { img: im, ax: v.ax, ay: v.ay, rot };
+  return { img: im, ax: v.ax, ay: v.ay, rot, keys: Object.keys(rot).map(Number), miss: angles.length - Object.keys(rot).length }; // keys: the loaded angles (read every frame); miss: tilted images that did not load
 }
-// Sets sprites.hat = { img, cfg, ax, ay }; (ax, ay) = the middle of the white trim, the point that sits on the head. cfg.hat picks a smaller hat for narrow heads. Missing art leaves it unset (no hat).
+// Sets sprites.hat = { img, cfg, ax, ay, rot, keys, alt, miss }; miss > 0 (a tilted or alt image failed) makes the loader try again. (ax, ay) = the middle of the white trim, the point that sits on the head. cfg.hat picks a smaller hat for narrow heads. Missing art leaves it unset (no hat).
 export async function loadHat(sprites, q = '') {
-  if (sprites.hat) return;
+  if (sprites.hat && !sprites.hat.miss) return;
   try {
     const r = await fetch(PET.base + 'hat.json' + q, { cache: 'no-store' });
     if (!r.ok) return;
     const cfg = await r.json(), main = await loadVariant(cfg.hat || { img: 'hat-santa.png', ax: 21, ay: 14 }, hatAngles(cfg, false), q);
     if (!main) return;
-    sprites.hat = { ...main, cfg, alt: cfg.alt && (await loadVariant(cfg.alt, hatAngles(cfg, true), q)) || null }; // alt: a second (smaller) hat for the poses marked alt in hat.json
+    const alt = cfg.alt ? await loadVariant(cfg.alt, hatAngles(cfg, true), q) : null; // alt: a second (smaller) hat for the poses marked alt in hat.json
+    sprites.hat = { ...main, cfg, alt, miss: main.miss + (alt ? alt.miss : cfg.alt ? 1 : 0) };
   } catch { /* no hat art */ }
 }
 
@@ -58,7 +59,7 @@ export function rigHatPoint(h, rg, hd) {
 }
 // Draws the hat with its trim middle at (x, y) + sink sprite px (device px, in the pet's flip transform). d < 0 mirrors it (head faces left in the art). ds = device px per sprite px.
 export function drawHat(ctx, h, x, y, k, d, ds, sink = h.cfg.sink, r = 0, art = h) {
-  const keys = r > 0 ? Object.keys(art.rot || {}).map(Number) : [], a = keys.length ? keys.reduce((b, c) => (Math.abs(c - r) < Math.abs(b - r) ? c : b)) : 0, v = a ? art.rot[a] : art; // nearest tilted variant (none loaded: the level hat)
+  const keys = r > 0 ? art.keys || [] : [], a = keys.length ? keys.reduce((b, c) => (Math.abs(c - r) < Math.abs(b - r) ? c : b)) : 0, v = a ? art.rot[a] : art; // nearest tilted variant (none loaded: the level hat)
   const t = (a * Math.PI) / 180; // the sink runs along the tilted head: down the head's axis, not straight down the screen
   ctx.save();
   ctx.imageSmoothingEnabled = false;

@@ -248,5 +248,5 @@ let tries = 0;
   if (PET.fly) await loadFlyArt(sprites, tries > 0 ? '?v=' + Date.now() : ''); // the dragon's wings (flyrig.js)
   await loadHat(sprites, tries > 0 ? '?v=' + Date.now() : ''); // Santa hat art and head anchors (hat.js)
   layout();
-  if ((!ok || frags < 3 || !sprites.hat) && ++tries < 120) setTimeout(loadArt, ok ? 30000 : 5000);
+  if ((!ok || frags < 3 || !sprites.hat || sprites.hat.miss) && ++tries < 120) setTimeout(loadArt, ok ? 30000 : 5000);
 })();

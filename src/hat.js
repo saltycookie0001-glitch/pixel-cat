@@ -29,15 +29,20 @@ export async function loadHat(sprites, q = '') {
     const r = await fetch(PET.base + 'hat.json' + q, { cache: 'no-store' });
     if (!r.ok) return;
     const cfg = await r.json(), v = cfg.hat || { img: 'hat-santa.png', ax: 21, ay: 14 }, im = await img('assets/sprites/' + v.img + q);
-    if (im) sprites.hat = { img: im, cfg, ax: v.ax, ay: v.ay };
+    if (!im) return;
+    const rot = {}; // tilted variants (tools/make_hat_rot.py): square images with the anchor pixel in the middle; a missing one falls back to the nearest loaded angle
+    await Promise.all(hatAngles(cfg).map(async (a) => { const t = await img('assets/sprites/' + v.img.replace('.png', '-r' + a + '.png') + q); if (t) rot[a] = { img: t, ax: (t.naturalWidth - 1) / 2, ay: (t.naturalHeight - 1) / 2 }; }));
+    sprites.hat = { img: im, cfg, ax: v.ax, ay: v.ay, rot };
   } catch { /* no hat art */ }
 }
 
+// Head tilt in degrees (counter-clockwise on a right-facing head, i.e. the top of the head leans back): pose.r is one angle or one per frame. Angles come from a fixed set (make_hat_rot.py).
+export const hatAngles = (cfg) => [...new Set(Object.values(cfg.poses || {}).flatMap((e) => [].concat(e.r ?? []).filter((a) => a > 0)))];
 export const hatK = (sc) => Math.max(1, Math.round(PX * sc)); // device px per hat px: a whole number
-// Frame art: [x, y, facing, sink] for pose / frame index idx (idx null: the still sprite), or null when this pose has no anchor. sink: the pose's own, else the pet's.
+// Frame art: [x, y, facing, sink, tilt] for pose / frame index idx (idx null: the still sprite), or null when this pose has no anchor. sink: the pose's own, else the pet's.
 export function hatPoint(h, pose, idx) {
   const e = h.cfg.poses?.[pose], p = e && (idx != null && e.f ? e.f[idx] : e.s); // a null frame entry: the head is not followed there, no hat
-  return p ? [p[0], p[1], e.d, e.k ?? h.cfg.sink] : null;
+  return p ? [p[0], p[1], e.d, e.k ?? h.cfg.sink, (Array.isArray(e.r) ? e.r[idx ?? 0] : e.r) || 0] : null;
 }
 // Rig art: the head anchor in rig px from the feet, from the head part hd = { x, y, a } (pivot position, angle in deg); null without anchor.
 export function rigHatPoint(h, rg, hd) {
@@ -47,11 +52,13 @@ export function rigHatPoint(h, rg, hd) {
   return [hd.x + dx * co - dy * si, hd.y + dx * si + dy * co];
 }
 // Draws the hat with its trim middle at (x, y) + sink sprite px (device px, in the pet's flip transform). d < 0 mirrors it (head faces left in the art). ds = device px per sprite px.
-export function drawHat(ctx, h, x, y, k, d, ds, sink = h.cfg.sink) {
+export function drawHat(ctx, h, x, y, k, d, ds, sink = h.cfg.sink, r = 0) {
+  const keys = r > 0 ? Object.keys(h.rot || {}).map(Number) : [], a = keys.length ? keys.reduce((b, c) => (Math.abs(c - r) < Math.abs(b - r) ? c : b)) : 0, v = a ? h.rot[a] : h; // nearest tilted variant (none loaded: the level hat)
+  const t = (a * Math.PI) / 180; // the sink runs along the tilted head: down the head's axis, not straight down the screen
   ctx.save();
   ctx.imageSmoothingEnabled = false;
-  ctx.translate(Math.round(x), Math.round(y + sink * ds));
+  ctx.translate(Math.round(x + d * sink * ds * Math.sin(t)), Math.round(y + sink * ds * Math.cos(t)));
   if (d < 0) ctx.scale(-1, 1);
-  ctx.drawImage(h.img, -h.ax * k, -h.ay * k, h.img.naturalWidth * k, h.img.naturalHeight * k);
+  ctx.drawImage(v.img, -v.ax * k, -v.ay * k, v.img.naturalWidth * k, v.img.naturalHeight * k);
   ctx.restore();
 }

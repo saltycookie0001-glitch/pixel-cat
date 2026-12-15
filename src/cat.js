@@ -165,7 +165,7 @@ export class Cat {
         ctx.drawImage(f.patch.img, sx0, sy0, sw, sh, -ax + ex * kx, -ay + ey * ky, ew * kx, eh * ky);
       }
       const hp = hat && hatPoint(hat, this.pose, f.idx);
-      if (hp) drawHat(ctx, hat, -ax + (hp[0] * dw) / f.w, -ay + (hp[1] * dh) / f.h, hatK(this.sc * this.zs), hp[2], dh / f.h, hp[3]);
+      if (hp) drawHat(ctx, hat, -ax + (hp[0] * dw) / f.w, -ay + (hp[1] * dh) / f.h, hatK(this.sc * this.zs), hp[2], dh / f.h, hp[3], hp[4]);
     } else { ctx.fillStyle = '#d9a066'; ctx.fillRect(-ax, -ay, dw, dh); ctx.fillStyle = '#8a5a30'; ctx.fillRect(-ax, -ay, dw, Math.max(2, dh * 0.08)); }
     ctx.restore();
   }

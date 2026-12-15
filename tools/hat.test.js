@@ -1,7 +1,7 @@
 // Run: bun test tools/hat.test.js  (Santa hat: season, saved choice, anchors, integer pixel size)
 import { test, expect } from 'bun:test';
 import { readFileSync, existsSync } from 'node:fs';
-import { inSeason, hatWear, hatPoint, rigHatPoint, hatK } from '../src/hat.js';
+import { inSeason, hatWear, hatPoint, rigHatPoint, hatK, hatAngles } from '../src/hat.js';
 import { PETS } from '../src/pets.js';
 
 test('hat season: Dec 1 to Jan 15, local date', () => {
@@ -35,8 +35,20 @@ test('hat anchors: every pet has them, every frame anchor lies inside its image'
 });
 test('hat lookup: frame anchor, still fallback, rig head anchor turns with the head', () => {
   const h = { cfg: { sink: 9, poses: { sit: { d: 1, s: [5, 6], f: [[1, 2], [3, 4], null] }, eat: { d: 1, k: 20, s: [0, 0] } }, head: [10, 0] } };
-  expect(hatPoint(h, 'sit', 1)).toEqual([3, 4, 1, 9]); expect(hatPoint(h, 'sit', null)).toEqual([5, 6, 1, 9]); expect(hatPoint(h, 'sit', 2)).toBeNull(); expect(hatPoint(h, 'eat', 0)[3]).toBe(20); expect(hatPoint(h, 'nope', 0)).toBeNull();
+  expect(hatPoint(h, 'sit', 1)).toEqual([3, 4, 1, 9, 0]); expect(hatPoint(h, 'sit', null)).toEqual([5, 6, 1, 9, 0]); expect(hatPoint(h, 'sit', 2)).toBeNull(); expect(hatPoint(h, 'eat', 0)[3]).toBe(20); expect(hatPoint(h, 'nope', 0)).toBeNull();
   const rg = { meta: { head: { pivot: [0, 0] } } };
   expect(rigHatPoint(h, rg, { x: 100, y: 50, a: 0 })).toEqual([110, 50]);
   const r = rigHatPoint(h, rg, { x: 0, y: 0, a: 90 }); expect(Math.round(r[0])).toBe(0); expect(Math.round(r[1])).toBe(10);
+});
+test('hat tilt: one angle or one per frame, and every angle in hat.json has its tilted hat image', () => {
+  const h = { cfg: { sink: 9, poses: { climb: { d: 1, s: [1, 1], f: [[1, 1], [2, 2]], r: [30, 60] }, reach: { d: 1, s: [1, 1], r: 45 }, sit: { d: 1, s: [1, 1] } } } };
+  expect([hatPoint(h, 'climb', 1)[4], hatPoint(h, 'reach', null)[4], hatPoint(h, 'sit', null)[4]]).toEqual([60, 45, 0]);
+  expect(hatAngles(h.cfg).sort()).toEqual([30, 45, 60]);
+  const png = (f) => { const b = readFileSync(f); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
+  for (const p of Object.values(PETS)) {
+    const cfg = JSON.parse(readFileSync(p.base + 'hat.json', 'utf8')), img = (cfg.hat || { img: 'hat-santa.png' }).img;
+    for (const e of Object.values(cfg.poses)) for (const a of [].concat(e.r ?? [])) expect(a === 0 || [30, 45, 60, 90].includes(a)).toBe(true); // the set make_hat_rot.py draws
+    for (const a of hatAngles(cfg)) { const f = 'assets/sprites/' + img.replace('.png', '-r' + a + '.png'); expect(existsSync(f)).toBe(true); const [w, h2] = png(f); expect(w).toBe(h2); expect(w % 2).toBe(1); } // square, the anchor pixel in the middle
+  }
+  expect(hatAngles(JSON.parse(readFileSync('assets/sprites/panda/hat.json', 'utf8'))).length).toBeGreaterThan(0);
 });

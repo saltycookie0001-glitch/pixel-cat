@@ -9,8 +9,9 @@ LEFT = {'sleep', 'stretch', 'scared'}  # poses whose head faces left in the art
 SINK = {'cat': 10, 'panda': 7, 'dragon': 12}  # sprite px the hat sits below the top of the head (ears and horns poke up past the trim)
 HAT = {'cat': {'img': 'hat-santa-small.png', 'ax': 17, 'ay': 11}, 'panda': {'img': 'hat-santa-small.png', 'ax': 17, 'ay': 11}}  # a smaller hat (make_hat.py) where the full one is too wide; the rest use hat-santa.png
 HIDE = {'cat': {'eat': [4, 5, 6, 7], 'turn': [2], 'backwalk': [0, 1, 2, 3]}, 'panda': {'eat': [2, 3, 4, 5, 6, 7], 'backwalk': [0, 1, 2, 3]}, 'dragon': {'eat': [4, 5, 6, 7], 'turn': [2], 'backwalk': [0, 1, 2, 3]}}  # pose -> frame indexes where the head cannot be followed (it turns or moves far): no hat on those frames
-KSINK = {'cat': {'stretch': 14, 'climb': 6, 'climbreach': 6, 'climbledge': 14, 'jumpdown': 16}, 'panda': {'climb': 4, 'climbreach': 4}, 'dragon': {'scared': 16, 'climb': -22, 'climbledge': 26, 'climbreach': -22}}  # per-pose sink overrides (tilted heads where the top of the head is not where the hat sits)
+KSINK = {'cat': {'stretch': 14, 'climb': 6, 'climbreach': 6, 'climbledge': 14, 'jumpdown': 16}, 'panda': {'climb': -6, 'climbreach': -6}, 'dragon': {'scared': 16, 'climb': -16, 'climbledge': 38, 'climbreach': -16}}  # per-pose sink overrides (tilted heads where the top of the head is not where the hat sits)
 ROT = {'cat': {'climb': 45, 'climbreach': 60}, 'panda': {'climb': [30, 30, 45, 30], 'climbreach': 30}, 'dragon': {'climb': 60, 'climbreach': 60, 'climbledge': 30}}  # head tilt in degrees (make_hat_rot.py angles 30 / 45 / 60 / 90), read by eye from the climb frames: the top of the head leans back as the face turns up the wall
+ALT = {'dragon': {'img': 'hat-santa-small.png', 'ax': 17, 'ay': 11, 'poses': ['climb', 'climbreach', 'climbledge']}}  # a second, smaller hat for these poses (the climbing head is small under the full hat)
 PETS = {
     'cat': ('', {'groom': .36, 'play': .47, 'pounce': .80, 'scared': .28, 'sit': .40, 'sleep': .27, 'stretch': .36, 'walk': .77, 'run': .81, 'climb': .53, 'climbledge': .75, 'climbreach': .50,
                  'eat': .79, 'jump': .71, 'jumpdown': .80, 'land': .73, 'turn': .84, 'backsit': .43, 'backwalk': .61, 'frontwalk': [.55, 60]}, .62),
@@ -53,8 +54,9 @@ for pet, (sub, seeds, headx) in PETS.items():
         for i in HIDE[pet].get(pose, []): e['f'][i] = None
         if pose in KSINK[pet]: e['k'] = KSINK[pet][pose]
         if pose in ROT[pet]: e['r'] = ROT[pet][pose]
+        if pose in ALT.get(pet, {}).get('poses', []): e['alt'] = 1
         if len(e) > 1: out[pose] = e
     hd = os.path.join(base, 'rig', 'head.png')
     head = anchor(hd, headx) if os.path.exists(hd) else None  # head part (rig walk / dragon flight), art facing right
-    json.dump({'sink': SINK[pet], **({'hat': HAT[pet]} if pet in HAT else {}), 'head': head, 'poses': out}, open(os.path.join(base, 'hat.json'), 'w'), separators=(',', ':'))
+    json.dump({'sink': SINK[pet], **({'hat': HAT[pet]} if pet in HAT else {}), **({'alt': {k: v for k, v in ALT[pet].items() if k != 'poses'}} if pet in ALT else {}), 'head': head, 'poses': out}, open(os.path.join(base, 'hat.json'), 'w'), separators=(',', ':'))
     print(pet, len(out), 'poses, head', head)

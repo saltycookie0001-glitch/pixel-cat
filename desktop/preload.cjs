@@ -24,7 +24,7 @@ contextBridge.exposeInMainWorld('desktopPet', {
     if (!s || typeof s !== 'object') return;
     const int = (v) => (Number.isInteger(v) ? Math.min(1e6, Math.max(0, v)) : 0), k = s.kinds && typeof s.kinds === 'object' ? s.kinds : {};
     ipcRenderer.send('state', {
-      pet: String(s.pet).slice(0, 12), mood: +s.mood, energy: +s.energy, hunger: +s.hunger, sound: s.sound === true, quiet: s.quiet !== false, laser: s.laser === true,
+      pet: String(s.pet).slice(0, 12), mood: +s.mood, energy: +s.energy, hunger: +s.hunger, sound: s.sound === true, quiet: s.quiet !== false, laser: s.laser === true, hat: s.hat === true,
       tier: ['Shy', 'Friendly', 'Close', 'Bonded'].includes(s.tier) ? s.tier : '', gifts: int(s.gifts), streak: int(s.streak),
       kinds: Object.fromEntries(Object.keys(k).filter((n) => /^[a-z]{1,12}$/.test(n)).slice(0, 16).map((n) => [n, int(k[n])])),
     });

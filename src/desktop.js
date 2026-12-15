@@ -6,6 +6,7 @@ import { houseHit } from './home.js';
 import { PET, setPet } from './pets.js';
 import { giftHit } from './gift.js';
 import { lifeStat } from './lifeloop.js';
+import { wearing } from './hat.js';
 
 export function setupDesktop(g, api) {
   const dp = window.desktopPet;
@@ -46,7 +47,7 @@ export function setupDesktop(g, api) {
   dp.onUpdate((u) => setUpdate(g, u));
   dp.onMic((on) => api.sound.setCall(on));
   dp.onCommand((name) => { if (name.startsWith('pet:')) return setPet(name.slice(4)); if (Object.hasOwn(api.commands, name)) api.commands[name](); });
-  setInterval(() => dp.sendState({ ...api.stats, pet: PET.id, sound: api.sound.on, quiet: api.sound.quiet, laser: g.laser.on, ...lifeStat(g) }), 1500);
+  setInterval(() => dp.sendState({ ...api.stats, pet: PET.id, sound: api.sound.on, quiet: api.sound.quiet, laser: g.laser.on, hat: wearing() && !!g.sprites.hat, ...lifeStat(g) }), 1500);
   // Re-check hit state while the cat moves under a still cursor.
   setInterval(evaluate, 100);
 }

@@ -33,6 +33,7 @@ import { DRAW_MS, isStill } from './framerate.js';
 import { FLYSTATE, goFly } from './fly.js';
 import { FIRESTATE, goFire, initFire, stepFire, drawFire, flamesOn } from './dragonfire.js';
 import { loadFlyArt } from './flyrig.js';
+import { loadHat, toggleHat, wearing } from './hat.js';
 import { initLife, lifeStep, flushLife, lifeHooks, SWITCH } from './lifeloop.js';
 import { GIFTSTATE, drawGifts, giftHit, giftClick, giftBusy } from './gift.js';
 import { SULKSTATE } from './greet.js';
@@ -158,7 +159,7 @@ initFire(g); // the dragon's flames (flame.js)
 if (desktop) initCloud(g, { dismissed, act: (a) => window.desktopPet.updateAction(a), onDismiss: (v) => { dismissed = v; persist(); } });
 bindInput(canvas, g, { carryStart: (p) => carryStart(g, p), carryEnd: () => carryEnd(g), gesture, catClick: () => onCatClick(g), houseHit: (p) => houseHit(g, p), giftHit: (p) => giftHit(g, p), giftClick: () => giftClick(g), houseClick: () => houseClick(g), cloudHit: (p) => cloudHit(g, p), cloudClick: (w) => cloudClick(g, w) });
 if (desktop) {
-  setupDesktop(g, { stats, sound, commands: { fill() { gesture(); fill(); }, quiet() { sound.setQuiet(!sound.quiet); persist(); }, feed() { gesture(); feed(); }, laser: toggleLaser, yarn: resetYarn, sound() { gesture(); setSound(!sound.on); } } });
+  setupDesktop(g, { stats, sound, commands: { fill() { gesture(); fill(); }, quiet() { sound.setQuiet(!sound.quiet); persist(); }, feed() { gesture(); feed(); }, laser: toggleLaser, yarn: resetYarn, hat: toggleHat, sound() { gesture(); setSound(!sound.on); } } });
 }
 
 // ---- update ----
@@ -245,6 +246,7 @@ let tries = 0;
   const frags = await loadAnims(sprites, tries > 0 ? '?v=' + Date.now() : ''); // optional multi-frame animations, picked up as they appear
   await loadRig(sprites, tries > 0 ? '?v=' + Date.now() : ''); // cut-out walk parts (optional)
   if (PET.fly) await loadFlyArt(sprites, tries > 0 ? '?v=' + Date.now() : ''); // the dragon's wings (flyrig.js)
+  await loadHat(sprites, tries > 0 ? '?v=' + Date.now() : ''); // Santa hat art and head anchors (hat.js)
   layout();
-  if ((!ok || frags < 3) && ++tries < 120) setTimeout(loadArt, ok ? 30000 : 5000);
+  if ((!ok || frags < 3 || !sprites.hat) && ++tries < 120) setTimeout(loadArt, ok ? 30000 : 5000);
 })();

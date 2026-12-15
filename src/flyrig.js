@@ -52,7 +52,9 @@ export function mouthRig(meta, fly, f) {
 
 // Draws the dragon at the origin (feet), already flipped / squashed by the caller; sc = device px per rig px.
 export function drawFly(ctx, r, c, sc) {
+  let head = null;
   for (const p of flyParts(r.meta, r.fly, c.fp)) {
+    if (p.n === 'head') head = p;
     if (p.n === 'wing' || p.n === 'wingF') { // wings: drawn straight with the transform (no cache: the scale changes while they unfold)
       const m = r.meta[p.n];
       ctx.save(); ctx.translate(Math.round(p.x * sc), Math.round(p.y * sc)); ctx.rotate(p.a * D); ctx.scale(p.u * sc, p.u * sc);
@@ -62,6 +64,7 @@ export function drawFly(ctx, r, c, sc) {
       ctx.drawImage(v.cv, Math.round(p.x * sc) - v.rad, Math.round(p.y * sc) - v.rad);
     }
   }
+  return head; // the head part, for the hat (hat.js)
 }
 
 // Click-through hit test: is rig-space point (lx, ly) on an opaque pixel of a part? alpha(img) = RGBA bytes.

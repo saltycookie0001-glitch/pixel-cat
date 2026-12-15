@@ -98,8 +98,11 @@ export function hitRig(r, c, lx, ly, alpha) {
 // Draws the cat at (cx, cy) device px (feet), already flipped / squashed by the caller's transform.
 export function drawRig(ctx, r, c, sc) {
   const k = c.rig ??= { ph: 0, kind: 'walk', m: 0 }, m = k.m;
+  let head = null;
   for (const p of rigPose(r.meta, k.kind, k.ph, m, k.adj)) {
     const v = variant(r, p.n, Math.max(-LIM, Math.min(LIM, Math.round(p.a / STEP) * STEP)), sc);
     ctx.drawImage(v.cv, Math.round(p.x * sc) - v.rad, Math.round(p.y * sc) - v.rad);
+    if (p.n === 'head') head = p;
   }
+  return head; // the head part, for the hat (hat.js)
 }

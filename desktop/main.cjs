@@ -16,7 +16,7 @@ const DEBUG = process.env.PIXELCAT_DEBUG === '1';
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png' };
 let chosenDisplay = null; // saved display id (userData/display.json); null or a missing display = the primary
 let win = null, tray = null, timers = [], lastTip = '', helperFailed = false;
-let state = { pet: 'cat', mood: 0, energy: 0, hunger: 0, sound: false, quiet: true, laser: false, tier: '', gifts: 0, streak: 0, kinds: {} };
+let state = { pet: 'cat', mood: 0, energy: 0, hunger: 0, sound: false, quiet: true, laser: false, hat: false, tier: '', gifts: 0, streak: 0, kinds: {} };
 
 // Custom scheme gives a stable origin (pixelcat://app) so localStorage survives restarts (an http port would change).
 protocol.registerSchemesAsPrivileged([{ scheme: 'pixelcat', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
@@ -81,6 +81,7 @@ function buildMenu() {
     { label: 'Reset yarn', click: () => send('yarn') },
     { label: 'Sound', type: 'checkbox', checked: state.sound, click: () => send('sound') },
     ...(MAC ? [] : [{ label: 'Quieter during calls', type: 'checkbox', checked: state.quiet, click: () => send('quiet') }]), // ponytail: mac v1 has no mic probe; upgrade: CoreAudio helper
+    { label: 'Santa hat', type: 'checkbox', checked: state.hat, click: () => send('hat') },
     { label: 'Pet', submenu: PETS.map(([id, label, ok, dis]) => ({ label: ok ? label : dis, type: 'radio', checked: state.pet === id, enabled: ok, click: () => { send('pet:' + id); setTimeout(buildMenu, 2000); } })) },
     ...[displays.screenMenu(screen.getAllDisplays(), targetDisplay().id, screen.getPrimaryDisplay().id, chooseDisplay)].filter(Boolean), // hidden with one display
     { label: 'Show stats', click: showStats },
@@ -168,8 +169,8 @@ async function start() {
   ipcMain.on('state', (_e, s) => {
     if (!s || ![s.mood, s.energy, s.hunger].every(Number.isFinite)) return;
     const pet = PETS.some(([id]) => id === s.pet) ? s.pet : 'cat';
-    const changed = state.pet !== pet || state.sound !== !!s.sound || state.quiet !== (s.quiet !== false) || state.laser !== !!s.laser;
-    state = { pet, mood: s.mood, energy: s.energy, hunger: s.hunger, sound: !!s.sound, quiet: s.quiet !== false, laser: !!s.laser, ...lifestats.cleanLife(s) };
+    const changed = state.pet !== pet || state.sound !== !!s.sound || state.quiet !== (s.quiet !== false) || state.laser !== !!s.laser || state.hat !== !!s.hat;
+    state = { pet, mood: s.mood, energy: s.energy, hunger: s.hunger, sound: !!s.sound, quiet: s.quiet !== false, laser: !!s.laser, hat: !!s.hat, ...lifestats.cleanLife(s) };
     const tip = lifestats.tooltip(pet === 'cat' ? '' : ' (' + PETS.find(([id]) => id === pet)[1] + ')', state);
     if (tip !== lastTip) { lastTip = tip; tray.setToolTip(tip); }
     if (changed) buildMenu();

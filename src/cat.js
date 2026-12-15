@@ -19,6 +19,7 @@ export const flipped = (pose, face) => face !== (NATIVE[pose] ?? NATIVE_FACING);
 
 import { drawRig, hitRig } from './rig.js';
 import { drawFly, hitFly } from './flyrig.js';
+import { wearing, hatK, hatPoint, rigHatPoint, drawHat } from './hat.js';
 
 const alphaCache = new WeakMap();
 export function alphaOf(img) {
@@ -68,11 +69,11 @@ export class Cat {
         const d = a.eyeRects?.[i] || a.eyeRect, o = a.headOffsets?.[i] || [0, 0];
         patch = { img: s[this.eye], src: a.eyeRect, dst: [d[0] + (a.eyeRects ? 0 : o[0]), d[1] + (a.eyeRects ? 0 : o[1]), d[2], d[3]] };
       }
-      return { img, w: img.naturalWidth, h: img.naturalHeight, patch }; // frames switch crisply: no cross-fade (it drew two cats)
+      return { img, w: img.naturalWidth, h: img.naturalHeight, patch, idx: i }; // frames switch crisply: no cross-fade (it drew two cats)
     }
     if (this.pose === 'walk' && s.frames) { // standing on a walk pose shows walk_0, never the old walk.png
       const i = this.spd() < 1 ? 0 : Math.floor((((this.stride % 1) + 1) % 1) * s.frames.length);
-      return { img: s.frames[i], w: s.w, h: s.h };
+      return { img: s.frames[i], w: s.w, h: s.h, idx: i };
     }
     return { img: (this.eye !== 'open' && s[this.eye]) || s.img, w: s.w, h: s.h };
   }
@@ -132,7 +133,8 @@ export class Cat {
     this.shadow(ctx, P, gy, f);
     ctx.globalAlpha = fd;
     const rg = this.rigOf(sprites);
-    if (rg) this.rig_(ctx, rg, flipped(this.pose, this.face), cx, cy, sx, sy); else this.layer(ctx, f, flipped(this.pose, this.face), cx, cy, sx, sy);
+    const hat = wearing() && sprites.hat; // Santa hat (hat.js)
+    if (rg) this.rig_(ctx, rg, flipped(this.pose, this.face), cx, cy, sx, sy, hat); else this.layer(ctx, f, flipped(this.pose, this.face), cx, cy, sx, sy, hat);
     ctx.globalAlpha = 1; if (this.dark > 0) ctx.filter = 'none';
   }
 
@@ -141,13 +143,16 @@ export class Cat {
     return (this.pose === 'walk' || stand || (this.pose === 'fly' && sprites.rig?.fly)) && sprites.rig?.ok ? sprites.rig : null; // 'fly': the dragon's flight rig (flyrig.js)
   }
 
-  rig_(ctx, rg, flip, cx, cy, sx, sy) {
+  rig_(ctx, rg, flip, cx, cy, sx, sy, hat) {
     ctx.save(); ctx.translate(cx, cy);
     if (flip) ctx.scale(-1, 1);
-    ctx.scale(sx, sy); (this.pose === 'fly' ? drawFly : drawRig)(ctx, rg, this, this.sc); ctx.restore();
+    ctx.save(); ctx.scale(sx, sy); const head = (this.pose === 'fly' ? drawFly : drawRig)(ctx, rg, this, this.sc); ctx.restore();
+    const hp = hat && rigHatPoint(hat, rg, head); // the hat keeps whole device pixels: it follows the squashed head but is not squashed itself
+    if (hp) drawHat(ctx, hat, hp[0] * this.sc * sx, hp[1] * this.sc * sy, hatK(this.sc * this.zs), 1, this.sc * sy);
+    ctx.restore();
   }
 
-  layer(ctx, f, flip, cx, cy, sx, sy) {
+  layer(ctx, f, flip, cx, cy, sx, sy, hat) {
     const dw = Math.max(1, Math.round(f.w * this.sc * sx)), dh = Math.max(1, Math.round(f.h * this.sc * sy));
     const ax = Math.round(dw / 2), ay = dh; // sprites are cropped tight: the bottom edge is the ground contact
     ctx.save();
@@ -159,6 +164,8 @@ export class Cat {
         const [sx0, sy0, sw, sh] = f.patch.src, [ex, ey, ew, eh] = f.patch.dst, kx = dw / f.w, ky = dh / f.h;
         ctx.drawImage(f.patch.img, sx0, sy0, sw, sh, -ax + ex * kx, -ay + ey * ky, ew * kx, eh * ky);
       }
+      const hp = hat && hatPoint(hat, this.pose, f.idx);
+      if (hp) drawHat(ctx, hat, -ax + (hp[0] * dw) / f.w, -ay + (hp[1] * dh) / f.h, hatK(this.sc * this.zs), hp[2], dh / f.h, hp[3]);
     } else { ctx.fillStyle = '#d9a066'; ctx.fillRect(-ax, -ay, dw, dh); ctx.fillStyle = '#8a5a30'; ctx.fillRect(-ax, -ay, dw, Math.max(2, dh * 0.08)); }
     ctx.restore();
   }
